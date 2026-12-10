@@ -55,19 +55,39 @@ import java.util.stream.Stream;
  */
 public sealed abstract class Tracker implements AutoCloseable permits EntityTracker, DummyTracker {
 
-    private static final ScheduledExecutorService EXECUTOR = Executors.newScheduledThreadPool(Runtime.getRuntime().availableProcessors() * 2, new ThreadFactory() {
+    private static final AtomicReference<ScheduledExecutorService> EXECUTOR = new AtomicReference<>();
 
-        private final AtomicInteger integer = new AtomicInteger();
-
-        @Override
-        public Thread newThread(@NotNull Runnable r) {
-            var thread = new Thread(r);
-            thread.setDaemon(true);
-            thread.setName("BetterModel-Worker-" + integer.getAndIncrement());
-            thread.setUncaughtExceptionHandler((t, e) -> LogUtil.handleException("Exception has occurred in " + t.getName(), e));
-            return thread;
+    private static ScheduledExecutorService executor() {
+        while (true) {
+            var current = EXECUTOR.get();
+            if (current != null) return current;
+            var created = newExecutor();
+            if (EXECUTOR.compareAndSet(null, created)) return created;
+            created.shutdown();
         }
-    });
+    }
+
+    private static ScheduledExecutorService newExecutor() {
+        return Executors.newScheduledThreadPool(Runtime.getRuntime().availableProcessors() * 2, new ThreadFactory() {
+
+            private final AtomicInteger integer = new AtomicInteger();
+
+            @Override
+            public Thread newThread(@NotNull Runnable r) {
+                var thread = new Thread(r);
+                thread.setDaemon(true);
+                thread.setName("BetterModel-Worker-" + integer.getAndIncrement());
+                thread.setUncaughtExceptionHandler((t, e) -> LogUtil.handleException("Exception has occurred in " + t.getName(), e));
+                return thread;
+            }
+        });
+    }
+
+    @ApiStatus.Internal
+    public static void shutdownExecutor() {
+        var current = EXECUTOR.getAndSet(null);
+        if (current != null) current.shutdownNow();
+    }
     /**
      * The interval in milliseconds between tracker ticks, matching one Minecraft tick.
      * @since 1.15.2
@@ -199,7 +219,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
                 TrackerBuiltInAnimation.play(this);
             }
             tick();
-            task.set(EXECUTOR.scheduleAtFixedRate(() -> {
+            task.set(executor().scheduleAtFixedRate(() -> {
                 try {
                     if (playerCount() == 0 && !forRemoval.get()) {
                         shutdown();

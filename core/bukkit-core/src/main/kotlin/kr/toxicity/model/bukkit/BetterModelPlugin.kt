@@ -18,6 +18,7 @@ import kr.toxicity.model.api.manager.Manager
 import kr.toxicity.model.api.manager.ReloadInfo
 import kr.toxicity.model.api.nms.NMS
 import kr.toxicity.model.api.pack.PackZipper
+import kr.toxicity.model.api.tracker.Tracker
 import kr.toxicity.model.api.version.MinecraftVersion
 import kr.toxicity.model.bukkit.command.startBukkitCommand
 import kr.toxicity.model.bukkit.util.ADVENTURE_PLATFORM
@@ -99,6 +100,7 @@ abstract class BetterModelPlugin : AbstractBetterModelPlugin() {
     override fun onDisable() {
         if (!firstLoad.get()) return
         props.managers.values.forEach(GlobalManager::end)
+        Tracker.shutdownExecutor()
         ADVENTURE_PLATFORM?.close()
     }
 
