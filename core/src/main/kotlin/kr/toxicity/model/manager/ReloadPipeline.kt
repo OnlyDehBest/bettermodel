@@ -70,8 +70,11 @@ class ReloadPipeline(
     )
 
     override fun close() {
-        task.cancel()
-        indicators.forEach(ReloadIndicator::close)
-        pool.close()
+        try {
+            task.cancel()
+            indicators.forEach(ReloadIndicator::close)
+        } finally {
+            pool.close()
+        }
     }
 }
