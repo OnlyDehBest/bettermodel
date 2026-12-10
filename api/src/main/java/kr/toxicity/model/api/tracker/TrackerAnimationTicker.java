@@ -9,8 +9,10 @@ package kr.toxicity.model.api.tracker;
 
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.keyframe.KeyframeRuntimeContext;
 import kr.toxicity.model.api.data.renderer.RenderPipeline;
+import kr.toxicity.model.api.manager.PlayerManager;
 import kr.toxicity.model.api.nms.AnimationBundler;
 import kr.toxicity.model.api.nms.PlayerChannelHandler;
 import lombok.RequiredArgsConstructor;
@@ -202,7 +204,20 @@ final class TrackerAnimationTicker {
             }
         }
 
+        private boolean isOffline() {
+            return pipeline.channel(uuid) == null && BetterModel.platform().manager(PlayerManager.class).player(uuid) == null;
+        }
+
+        private void discard() {
+            perPlayerAnimationCache.remove(uuid);
+            pipeline.forEach(bone -> bone.discardPlayerState(uuid));
+        }
+
         private void send() {
+            if (isOffline()) {
+                discard();
+                return;
+            }
             pipeline.send(context, uuid, bundler);
             if (bundler.isNotEmpty()) {
                 channel().ifPresent(bundler::send);
