@@ -674,6 +674,7 @@ object SkinManagerImpl : SkinManager, GlobalManager {
     }
 
     private val profileCache = Caffeine.newBuilder()
+        .maximumSize(1024)
         .expireAfterAccess(5, TimeUnit.MINUTES)
         .removalListener<UUID, SkinDataImpl> { key, value, cause ->
             if (cause == RemovalCause.EXPIRED && key != null && value != null) {

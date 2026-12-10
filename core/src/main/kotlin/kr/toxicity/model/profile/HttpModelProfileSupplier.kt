@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit
 class HttpModelProfileSupplier : ModelProfileSupplier {
 
     private val profileCache = Caffeine.newBuilder()
+        .maximumSize(4096)
         .expireAfterAccess(5, TimeUnit.MINUTES)
         .build<ModelProfileInfo, ModelProfile>()
 
