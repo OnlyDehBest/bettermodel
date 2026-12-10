@@ -144,10 +144,15 @@ object ArmorManager : GlobalManager {
                     HttpResponse.BodyHandlers.ofInputStream()
                 ).thenComposeAsync { response3 ->
                     val temp = createTempFile(cache.parentFile.toPath(), manifest.id, ".tmp").toFile()
-                    response3.body().use { input ->
-                        temp.outputStream().buffered().use(input::copyTo)
+                    try {
+                        response3.body().use { input ->
+                            temp.outputStream().buffered().use(input::copyTo)
+                        }
+                        if (!temp.renameTo(cache)) throw java.io.IOException("Unable to move ${temp.name} to ${cache.name}")
+                    } catch (throwable: Throwable) {
+                        temp.delete()
+                        throw throwable
                     }
-                    temp.renameTo(cache)
                     CompletableFuture.supplyAsync { MinecraftClient(manifest.id, cache) }
                 }
             }
