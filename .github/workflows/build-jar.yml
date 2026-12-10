@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-jar-${{ github.ref }}
@@ -41,3 +41,13 @@ jobs:
             platform/*/build/libs/*.jar
             !platform/*/build/libs/*-sources.jar
             !platform/*/build/libs/*-javadoc.jar
+
+      - name: Publish Paper jar as prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          jar=$(find platform/paper/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+          test -n "$jar"
+          tag="build-${GITHUB_SHA::7}"
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" "$jar" --target "$GITHUB_SHA" --prerelease --title "Paper build ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" --notes "Automated build of $GITHUB_SHA on $GITHUB_REF_NAME."
