@@ -417,6 +417,11 @@ public final class RenderedBone implements BoneEventHandler {
         return get != null && get.tick();
     }
 
+    @ApiStatus.Internal
+    public void discardPlayerState(@NotNull UUID uuid) {
+        perPlayerState.remove(uuid);
+    }
+
     /**
      * Queues changed display metadata, if this bone has a display.
      *
