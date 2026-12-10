@@ -40,6 +40,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.*;
 import java.util.stream.Stream;
 
@@ -78,7 +79,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      */
     @Getter
     protected final RenderPipeline pipeline;
-    private long frame = 0;
+    private volatile long frame = 0;
     private final Queue<Runnable> queuedTask = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean tickPause = new AtomicBoolean();
     private final AtomicBoolean isClosed = new AtomicBoolean();
@@ -114,7 +115,8 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
             } else b.accept(this);
         }
     );
-    private volatile ScheduledFuture<?> task;
+    private final AtomicReference<ScheduledFuture<?>> task = new AtomicReference<>();
+    private final AtomicBoolean starting = new AtomicBoolean();
     /**
      * The strategy used to derive model rotation.
      */
@@ -127,8 +129,8 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
     private BiConsumer<Tracker, TrackerCloseReason> closeEventHandler = (t, r) -> EventUtil.call(CloseTrackerEvent.class, () -> new CloseTrackerEvent(t, r));
 
     private final KeyframeRuntimeContext keyframeContext;
-    private volatile List<Consumer<TrackerBundlerSet>> tickHandlers = new ObjectArrayList<>();
-    private BiConsumer<Tracker, PlatformPlayer> perPlayerHandler = null;
+    private final AtomicReference<List<Consumer<TrackerBundlerSet>>> tickHandlers = new AtomicReference<>(new ObjectArrayList<>());
+    private final AtomicReference<BiConsumer<Tracker, PlatformPlayer>> perPlayerHandler = new AtomicReference<>();
 
     /**
      * Creates a new tracker with the context used for runtime animation evaluation.
@@ -159,7 +161,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
             set.tickBundler()
         ));
         tick(_ -> {
-            var perPlayer = perPlayerHandler;
+            var perPlayer = perPlayerHandler.get();
             if (perPlayer != null) pipeline.forEachNonHidePlayer(p -> perPlayer.accept(this, p.player()));
         });
         pipeline.spawnPacketHandler(_ -> start());
@@ -184,19 +186,20 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      * @since 1.15.2
      */
     public boolean isScheduled() {
-        var currentTask = task;
+        var currentTask = task.get();
         return currentTask != null && !currentTask.isDone();
     }
 
     private void start() {
         if (isScheduled()) return;
-        synchronized (this) {
+        if (!starting.compareAndSet(false, true)) return;
+        try {
             if (isScheduled()) return;
             if (firstStart.compareAndSet(false, true)) {
                 TrackerBuiltInAnimation.play(this);
             }
             tick();
-            task = EXECUTOR.scheduleAtFixedRate(() -> {
+            task.set(EXECUTOR.scheduleAtFixedRate(() -> {
                 try {
                     if (playerCount() == 0 && !forRemoval.get()) {
                         shutdown();
@@ -207,20 +210,20 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
                 } catch (Throwable throwable) {
                     LogUtil.handleException("Ticking this tracker has been failed: " + name(), throwable);
                 }
-            }, TRACKER_TICK_INTERVAL, TRACKER_TICK_INTERVAL, TimeUnit.MILLISECONDS);
+            }, TRACKER_TICK_INTERVAL, TRACKER_TICK_INTERVAL, TimeUnit.MILLISECONDS));
             LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> getClass().getSimpleName() + " scheduler started: " + name());
+        } finally {
+            starting.set(false);
         }
     }
 
     private void shutdown() {
-        if (!isScheduled()) return;
-        synchronized (this) {
-            if (!isScheduled()) return;
-            task.cancel(false);
-            task = null;
-            frame = 0;
-            LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> getClass().getSimpleName() + " scheduler shutdown: " + name());
-        }
+        var current = task.get();
+        if (current == null || current.isDone()) return;
+        if (!task.compareAndSet(current, null)) return;
+        current.cancel(false);
+        frame = 0;
+        LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> getClass().getSimpleName() + " scheduler shutdown: " + name());
         if (!isClosed() && playerCount() > 0) start();
     }
 
@@ -231,7 +234,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
         Runnable task;
         while ((task = queuedTask.poll()) != null) task.run();
         animationTick();
-        tickHandlers.forEach(handler -> {
+        tickHandlers.get().forEach(handler -> {
             try {
                 handler.accept(bundlerSet);
             } catch (Throwable throwable) {
@@ -317,17 +320,14 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      * @throws NullPointerException if the handler is null
      * @since 1.15.2
      */
-    public synchronized void frame(@NotNull Consumer<TrackerBundlerSet> handler) {
+    public void frame(@NotNull Consumer<TrackerBundlerSet> handler) {
         Objects.requireNonNull(handler);
-        var get = tickHandlers;
-        if (!isScheduled()) {
-            get.add(handler);
-        } else {
-            var newList = new ObjectArrayList<Consumer<TrackerBundlerSet>>(get.size() + 1);
-            newList.addAll(get);
-            newList.add(handler);
-            tickHandlers = newList;
-        }
+        tickHandlers.updateAndGet(current -> {
+            var updated = new ObjectArrayList<Consumer<TrackerBundlerSet>>(current.size() + 1);
+            updated.addAll(current);
+            updated.add(handler);
+            return updated;
+        });
     }
     /**
      * Registers a handler to run every tracker tick (50 ms).
@@ -349,9 +349,8 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      * @param perPlayerHandler the per-player handler
      * @since 1.15.2
      */
-    public synchronized void perPlayerTick(@NotNull BiConsumer<Tracker, PlatformPlayer> perPlayerHandler) {
-        var previous = this.perPlayerHandler;
-        this.perPlayerHandler = previous == null ? perPlayerHandler : previous.andThen(perPlayerHandler);
+    public void perPlayerTick(@NotNull BiConsumer<Tracker, PlatformPlayer> perPlayerHandler) {
+        this.perPlayerHandler.updateAndGet(previous -> previous == null ? perPlayerHandler : previous.andThen(perPlayerHandler));
     }
 
     /**
