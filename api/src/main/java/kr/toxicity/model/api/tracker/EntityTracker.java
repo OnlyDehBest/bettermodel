@@ -38,6 +38,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -73,7 +74,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
 
     // Spawn Condition
     private final Set<UUID> markForSpawn = ConcurrentHashMap.newKeySet();
-    private volatile Predicate<PlatformPlayer> spawnCondition = p -> markForSpawn.isEmpty() || markForSpawn.contains(p.uuid());
+    private final AtomicReference<Predicate<PlatformPlayer>> spawnCondition = new AtomicReference<>(p -> markForSpawn.isEmpty() || markForSpawn.contains(p.uuid()));
 
     private final EntityBodyRotator bodyRotator;
     private EntityHideOption hideOption = EntityHideOption.DEFAULT;
@@ -190,9 +191,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
     private void updateLocation() {
         var loc = sourceEntity().location();
         if (this.location.distanceSquared(loc) < MathUtil.VECTOR_COMPARISON_EPSILON_SQ) return;
-        synchronized (this) {
-            this.location = loc;
-        }
+        this.location = loc;
         pipeline.forEach(bone -> bone.applyAtDisplay(BonePredicate.TRUE, display -> display.syncPosition(loc)));
     }
 
@@ -374,7 +373,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @since 1.15.2
      */
     public boolean canBeSpawnedAt(@NotNull PlatformPlayer player) {
-        return spawnCondition.test(player);
+        return spawnCondition.get().test(player);
     }
 
     /**
@@ -422,7 +421,8 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @throws NullPointerException if condition is null
      * @since 3.5.0
      */
-    public synchronized void spawnCondition(@NotNull Predicate<PlatformPlayer> condition) {
-       this.spawnCondition = this.spawnCondition.and(Objects.requireNonNull(condition));
+    public void spawnCondition(@NotNull Predicate<PlatformPlayer> condition) {
+        Objects.requireNonNull(condition);
+        this.spawnCondition.updateAndGet(current -> current.and(condition));
     }
 }

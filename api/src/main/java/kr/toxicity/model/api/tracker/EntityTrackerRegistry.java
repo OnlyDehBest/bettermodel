@@ -11,10 +11,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.keyframe.KeyframeRuntimeContext;
 import kr.toxicity.model.api.config.DebugConfig;
@@ -31,7 +27,6 @@ import kr.toxicity.model.api.util.CollectionUtil;
 import kr.toxicity.model.api.util.FunctionUtil;
 import kr.toxicity.model.api.util.LogUtil;
 import kr.toxicity.model.api.util.function.FloatSupplier;
-import kr.toxicity.model.api.util.lock.DuplexLock;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import org.jetbrains.annotations.ApiStatus;
@@ -70,9 +65,8 @@ import java.util.stream.Stream;
 @ToString(onlyExplicitlyIncluded = true)
 public final class EntityTrackerRegistry {
 
-    private static final Object2ReferenceMap<UUID, EntityTrackerRegistry> UUID_REGISTRY_MAP = new Object2ReferenceOpenHashMap<>();
-    private static final Int2ReferenceMap<EntityTrackerRegistry> ID_REGISTRY_MAP = new Int2ReferenceOpenHashMap<>();
-    private static final DuplexLock REGISTRY_LOCK = new DuplexLock();
+    private static final Map<UUID, EntityTrackerRegistry> UUID_REGISTRY_MAP = new ConcurrentHashMap<>();
+    private static final Map<Integer, EntityTrackerRegistry> ID_REGISTRY_MAP = new ConcurrentHashMap<>();
 
     @ToString.Include
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -102,7 +96,7 @@ public final class EntityTrackerRegistry {
      * @since 1.15.2
      */
     public static @Nullable EntityTrackerRegistry registry(@NotNull UUID uuid) {
-        return REGISTRY_LOCK.accessToReadLock(() -> UUID_REGISTRY_MAP.get(uuid));
+        return UUID_REGISTRY_MAP.get(uuid);
     }
 
     /**
@@ -113,7 +107,7 @@ public final class EntityTrackerRegistry {
      * @since 1.15.2
      */
     public static @Nullable EntityTrackerRegistry registry(int id) {
-        return REGISTRY_LOCK.accessToReadLock(() -> ID_REGISTRY_MAP.get(id));
+        return ID_REGISTRY_MAP.get(id);
     }
 
     /**
@@ -148,7 +142,7 @@ public final class EntityTrackerRegistry {
      * @since 1.15.2
      */
     public static @NotNull @Unmodifiable List<EntityTrackerRegistry> registries() {
-        return REGISTRY_LOCK.accessToReadLock(() -> ImmutableList.copyOf(UUID_REGISTRY_MAP.values()));
+        return ImmutableList.copyOf(UUID_REGISTRY_MAP.values());
     }
 
     /**
@@ -166,19 +160,14 @@ public final class EntityTrackerRegistry {
 
     private static @NotNull EntityTrackerRegistry create(@NotNull BaseEntity entity) {
         var uuid = entity.uuid();
-        EntityTrackerRegistry registry;
-        synchronized (uuid) {
-            var get2 = registry(uuid);
-            if (get2 != null) return get2;
-            registry = new EntityTrackerRegistry(entity);
-            REGISTRY_LOCK.accessToWriteLock(() -> {
-                UUID_REGISTRY_MAP.put(registry.uuid, registry);
-                ID_REGISTRY_MAP.put(registry.id, registry);
-                return null;
-            });
-        }
-        registry.initialLoad();
-        return registry;
+        var existing = UUID_REGISTRY_MAP.get(uuid);
+        if (existing != null) return existing;
+        var created = new EntityTrackerRegistry(entity);
+        var previous = UUID_REGISTRY_MAP.putIfAbsent(uuid, created);
+        if (previous != null) return previous;
+        ID_REGISTRY_MAP.put(created.id, created);
+        created.initialLoad();
+        return created;
     }
 
     private static @NotNull Collection<JsonElement> deserialize(@Nullable String raw) {
@@ -377,12 +366,9 @@ public final class EntityTrackerRegistry {
             value.close(reason);
         }
         if (!reason.shouldBeSave()) runSync(() -> entity.modelData(null));
-        REGISTRY_LOCK.accessToWriteLock(() -> {
-            UUID_REGISTRY_MAP.remove(uuid);
-            ID_REGISTRY_MAP.remove(id);
-            if (entity instanceof BasePlayer player) player.updateInventory();
-            return null;
-        });
+        UUID_REGISTRY_MAP.remove(uuid);
+        ID_REGISTRY_MAP.remove(id);
+        if (entity instanceof BasePlayer player) player.updateInventory();
         LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> uuid + "'s tracker registry has been removed. (" + UUID_REGISTRY_MAP.size() + ")");
         return true;
     }
@@ -694,7 +680,7 @@ public final class EntityTrackerRegistry {
             bundler.send(channelHandler.player(), () -> BetterModel.nms().hide(channelHandler, EntityTrackerRegistry.this, () -> viewedPlayerMap.containsKey(channelHandler.uuid())));
         }
 
-        private synchronized void reapplyHideOption() {
+        private void reapplyHideOption() {
             hideOption = EntityHideOption.composite(trackers()
                 .stream()
                 .filter(t -> t.isSpawned(channelHandler.uuid()))
