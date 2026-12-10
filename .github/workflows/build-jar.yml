@@ -31,9 +31,6 @@ jobs:
       - name: Build and test
         run: ./gradlew build --stacktrace
 
-      - name: Build shaded platform jars
-        run: ./gradlew :platform:bettermodel-paper:shadowJar :platform:bettermodel-spigot:shadowJar --stacktrace
-
       - name: Upload jars
         uses: actions/upload-artifact@v4
         with:
@@ -41,15 +38,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            platform/*/build/libs/*.jar
-            !platform/*/build/libs/*-sources.jar
-            !platform/*/build/libs/*-javadoc.jar
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-javadoc.jar
 
       - name: Publish Paper jar as prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          jar=$(find platform/paper/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+          jar=$(find build/libs -maxdepth 1 -name '*-paper.jar' -printf '%s %p\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
           test -n "$jar"
           size=$(stat -c%s "$jar")
           echo "Selected $jar ($size bytes)"
