@@ -216,11 +216,12 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
         if (!isScheduled()) return;
         synchronized (this) {
             if (!isScheduled()) return;
-            task.cancel(true);
+            task.cancel(false);
             task = null;
             frame = 0;
             LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> getClass().getSimpleName() + " scheduler shutdown: " + name());
         }
+        if (!isClosed() && playerCount() > 0) start();
     }
 
     /**
