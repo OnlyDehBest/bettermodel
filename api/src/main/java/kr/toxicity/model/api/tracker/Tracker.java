@@ -185,7 +185,7 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
      */
     public boolean isScheduled() {
         var currentTask = task;
-        return currentTask != null && !currentTask.isCancelled();
+        return currentTask != null && !currentTask.isDone();
     }
 
     private void start() {
@@ -197,12 +197,16 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
             }
             tick();
             task = EXECUTOR.scheduleAtFixedRate(() -> {
-                if (playerCount() == 0 && !forRemoval.get()) {
-                    shutdown();
-                    return;
+                try {
+                    if (playerCount() == 0 && !forRemoval.get()) {
+                        shutdown();
+                        return;
+                    }
+                    frame++;
+                    tick();
+                } catch (Throwable throwable) {
+                    LogUtil.handleException("Ticking this tracker has been failed: " + name(), throwable);
                 }
-                frame++;
-                tick();
             }, TRACKER_TICK_INTERVAL, TRACKER_TICK_INTERVAL, TimeUnit.MILLISECONDS);
             LogUtil.debug(DebugConfig.DebugOption.TRACKER, () -> getClass().getSimpleName() + " scheduler started: " + name());
         }
