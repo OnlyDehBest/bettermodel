@@ -74,7 +74,11 @@ object FabricModelSchedulerImpl : ModModelScheduler, ModRegionHolder {
 
         override fun run() {
             if (enabled.get()) {
-                runnable.run()
+                try {
+                    runnable.run()
+                } catch (throwable: Throwable) {
+                    LogUtil.handleException("Exception has occurred in an async task", throwable)
+                }
             } else {
                 future.cancel(true)
             }
@@ -120,12 +124,17 @@ object FabricModelSchedulerImpl : ModModelScheduler, ModRegionHolder {
 
     private fun tick() {
         queue.removeIf {
-            it.run()
+            try {
+                it.run()
+            } catch (throwable: Throwable) {
+                LogUtil.handleException("Exception has occurred in a sync task", throwable)
+                true
+            }
         }
     }
 
     fun init() {
-        ServerTickEvents.START_LEVEL_TICK.register {
+        ServerTickEvents.START_SERVER_TICK.register {
             tick()
         }
 
