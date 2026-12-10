@@ -17,6 +17,7 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 object FabricModelSchedulerImpl : ModModelScheduler, ModRegionHolder {
 
@@ -91,30 +92,23 @@ object FabricModelSchedulerImpl : ModModelScheduler, ModRegionHolder {
     }
 
     private class SyncTask(
-        @Volatile
-        var task: Runnable,
+        initialTask: Runnable,
         counter: Long = 0L
     ) : ModelTask {
+        private val task = AtomicReference(initialTask)
         private val atomicCounter = AtomicLong(counter)
 
         fun run() = if (atomicCounter.getAndDecrement() <= 0) {
-            synchronized(this) {
-                if (enabled.get()) task.run()
-            }
+            if (enabled.get()) task.get().run()
             true
         } else false
 
         override fun isCancelled(): Boolean {
-            return task === CANCELLED_TASK
+            return task.get() === CANCELLED_TASK
         }
 
         override fun cancel() {
-            if (isCancelled) return
-            synchronized(this) {
-                if (isCancelled) return
-                task = CANCELLED_TASK
-                atomicCounter.set(0)
-            }
+            if (task.getAndSet(CANCELLED_TASK) !== CANCELLED_TASK) atomicCounter.set(0)
         }
 
         companion object {
