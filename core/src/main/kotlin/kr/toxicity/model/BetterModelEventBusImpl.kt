@@ -53,6 +53,7 @@ class BetterModelEventBusImpl(
 
         fun <T : ModelEvent> register(application: ModelEventApplication, consumer: Consumer<T>): ModelEventListener {
             if (!application.isEnabled) return ModelEventListener.NONE
+            map.entries.removeIf { !it.key.isEnabled }
             return map.compute(application) { k, v -> v?.takeIf { k.isEnabled } ?: ListenerRegistry() }?.add(consumer) ?: ModelEventListener.NONE
         }
 
