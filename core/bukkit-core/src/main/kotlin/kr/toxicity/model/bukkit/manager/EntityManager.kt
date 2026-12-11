@@ -14,6 +14,7 @@ import com.destroystokyo.paper.event.player.PlayerJumpEvent
 import it.unimi.dsi.fastutil.objects.ReferenceSet
 import kr.toxicity.model.api.BetterModel
 import kr.toxicity.model.api.bukkit.BetterModelBukkit
+import kr.toxicity.model.api.bukkit.entity.BaseBukkitEntity
 import kr.toxicity.model.api.nms.HitBox
 import kr.toxicity.model.api.pack.PackZipper
 import kr.toxicity.model.api.tracker.EntityTracker
@@ -36,6 +37,7 @@ import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.world.EntitiesUnloadEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.potion.PotionEffectType
 
 object EntityManager : GlobalManager {
@@ -52,7 +54,7 @@ object EntityManager : GlobalManager {
         }
         @EventHandler(priority = EventPriority.MONITOR)
         fun EntityAddToWorldEvent.add() {
-            BetterModel.registryOrNull(entity.wrap())?.refresh()
+            entity.refreshRegistry()
         }
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun EntityJumpEvent.jump() {
@@ -71,7 +73,7 @@ object EntityManager : GlobalManager {
         }
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun EntitySpawnEvent.spawn() {
-            BetterModel.registryOrNull(entity.wrap())?.refresh()
+            entity.refreshRegistry()
         }
         @EventHandler(priority = EventPriority.MONITOR)
         fun PlayerChangedWorldEvent.change() {
@@ -171,6 +173,18 @@ object EntityManager : GlobalManager {
     }
 
     //Extension
+    private fun Entity.hasTrackingData() = persistentDataContainer.has(BaseBukkitEntity.TRACKING_ID, PersistentDataType.STRING)
+
+    private fun Entity.refreshRegistry() {
+        val existing = BetterModel.registryOrNull(uniqueId)
+        if (existing != null) {
+            existing.refresh()
+            return
+        }
+        if (!hasTrackingData()) return
+        BetterModel.registryOrNull(wrap())?.refresh()
+    }
+
     private fun Entity.forEachTracker(block: (EntityTracker) -> Unit) {
         BetterModel.registryOrNull(uniqueId)?.trackers()?.forEach(block)
     }
