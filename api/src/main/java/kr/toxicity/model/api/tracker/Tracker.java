@@ -83,11 +83,23 @@ public sealed abstract class Tracker implements AutoCloseable permits EntityTrac
         });
     }
 
+    /**
+     * Shuts down the shared worker executor used to tick trackers.
+     * A new executor is created lazily the next time a tracker starts.
+     * Call this when the plugin is disabled.
+     *
+     * <pre>{@code
+     * Tracker.shutdownExecutor();
+     * }</pre>
+     *
+     * @since 3.9.0
+     */
     @ApiStatus.Internal
     public static void shutdownExecutor() {
         var current = EXECUTOR.getAndSet(null);
         if (current != null) current.shutdownNow();
     }
+
     /**
      * The interval in milliseconds between tracker ticks, matching one Minecraft tick.
      * @since 1.15.2

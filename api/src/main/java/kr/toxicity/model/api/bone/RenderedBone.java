@@ -417,6 +417,17 @@ public final class RenderedBone implements BoneEventHandler {
         return get != null && get.tick();
     }
 
+    /**
+     * Discards the per-viewer animation state kept for the given player.
+     * The bone falls back to its shared state for that viewer afterwards.
+     *
+     * <pre>{@code
+     * pipeline.forEach(bone -> bone.discardPlayerState(playerUuid));
+     * }</pre>
+     *
+     * @param uuid the viewer's UUID
+     * @since 3.9.0
+     */
     @ApiStatus.Internal
     public void discardPlayerState(@NotNull UUID uuid) {
         perPlayerState.remove(uuid);
