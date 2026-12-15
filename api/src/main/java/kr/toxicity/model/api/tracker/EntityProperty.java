@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 final class EntityProperty {
     private static final Cache<UUID, EntityProperty> CACHE = Caffeine.newBuilder()
         .expireAfterAccess(1, TimeUnit.MINUTES)
+        .maximumSize(16384)
         .build();
 
     private final BaseEntity entity;

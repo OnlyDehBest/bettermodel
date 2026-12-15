@@ -27,6 +27,7 @@ import kr.toxicity.model.util.*
 import org.joml.Vector3f
 import java.awt.image.BufferedImage
 import java.net.URI
+import java.io.ByteArrayInputStream
 import java.net.http.HttpResponse
 import java.util.*
 import java.util.concurrent.CompletableFuture
@@ -717,9 +718,9 @@ object SkinManagerImpl : SkinManager, GlobalManager {
                         uri(this@toFuture)
                         GET()
                     },
-                    HttpResponse.BodyHandlers.ofInputStream()
-                ).thenComposeAsync { request ->
-                    CompletableFuture.supplyAsync { request.body().use { ImageIO.read(it) } }
+                    HttpResponse.BodyHandlers.ofByteArray()
+                ).thenApplyAsync { response ->
+                    ImageIO.read(ByteArrayInputStream(response.body()))
                 }
                 skin.toFuture().thenCombine(cape?.toFuture() ?: CompletableFuture.completedFuture(null)) { skin, cape ->
                     SkinDataImpl(
