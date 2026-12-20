@@ -70,18 +70,29 @@ internal class HitBoxImpl(
     val craftEntity: HitBox by lazy {
         object : CraftArmorStand(Bukkit.getServer() as CraftServer, this), HitBox by this {}
     }
-    val dimensions: EntityDimensions get() = source.run {
-        EntityDimensions(
-            (x() + z()).toFloat() / 2,
-            y().toFloat(),
-            delegate.eyeHeight,
-            EntityAttachments.createDefault(0F, 0F),
-            false
-        ).scale(bone.hitBoxScale())
+    private var lastScale = Float.NaN
+    private var dimensionsCache: EntityDimensions? = null
+    private var dimensionsScale = 0F
+    private var dimensionsEyeHeight = 0F
+    val dimensions: EntityDimensions get() {
+        val scale = bone.hitBoxScale()
+        val eyeHeight = delegate.eyeHeight
+        dimensionsCache?.let { if (dimensionsScale == scale && dimensionsEyeHeight == eyeHeight) return it }
+        return source.run {
+            EntityDimensions(
+                (x() + z()).toFloat() / 2,
+                y().toFloat(),
+                eyeHeight,
+                EntityAttachments.createDefault(0F, 0F),
+                false
+            ).scale(scale)
+        }.also {
+            dimensionsCache = it
+            dimensionsScale = scale
+            dimensionsEyeHeight = eyeHeight
+        }
     }
-    private val interaction by lazy {
-        HitBoxInteraction(this)
-    }
+    private val interaction = HitBoxInteraction(this)
     private val applier = InsideBlockEffectApplier.StepBasedCollector()
 
     init {
@@ -290,12 +301,15 @@ internal class HitBoxImpl(
         yHeadRot = yRot
         yBodyRot = yRot
         val pos = relativePosition()
-        val minusHeight = source.minY * bone.hitBoxScale()
-        setPos(
-            pos.x.toDouble(),
-            pos.y.toDouble() + minusHeight,
-            pos.z.toDouble()
-        )
+        val scale = bone.hitBoxScale()
+        val px = pos.x.toDouble()
+        val py = pos.y.toDouble() + source.minY * scale
+        val pz = pos.z.toDouble()
+        val current = position()
+        if (scale != lastScale || px != current.x || py != current.y || pz != current.z || CONFIG.debug().has(DebugConfig.DebugOption.HITBOX)) {
+            lastScale = scale
+            setPos(px, py, pz)
+        }
         BlockGetter.forEachBlockIntersectedBetween(
             oldPosition(),
             position(),
