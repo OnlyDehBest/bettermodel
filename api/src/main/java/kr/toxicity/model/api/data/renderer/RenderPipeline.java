@@ -409,7 +409,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
     public void send(@NotNull KeyframeRuntimeContext context, @NotNull AnimationBundler bundler) {
         Objects.requireNonNull(bundler);
         ikSolver.solve(context);
-        forEach(b -> b.sendTransformation(context, null, bundler));
+        sendTransformation(context, null, bundler);
     }
 
     /**
@@ -434,9 +434,16 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
         var match = matchTree(b -> b.tick(uuid));
         if (match) {
             ikSolver.solve(context, uuid);
-            forEach(b -> b.sendTransformation(context, uuid, bundler));
+            sendTransformation(context, uuid, bundler);
         }
         return match;
+    }
+
+    private void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler) {
+        var sample = new TransformSample();
+        for (RenderedBone bone : flattenBones) {
+            bone.sendTransformation(context, uuid, bundler, sample);
+        }
     }
 
     /**

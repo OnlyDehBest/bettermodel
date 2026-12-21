@@ -228,13 +228,11 @@ public final class MathUtil {
      * @return rotation
      */
     public static @NotNull Quaternionf toQuaternion(@NotNull Vector3f vector, @NotNull Quaternionf dest) {
-        return dest
-            .identity()
-            .rotateZYX(
-                vector.z * DEGREES_TO_RADIANS,
-                vector.y * DEGREES_TO_RADIANS,
-                vector.x * DEGREES_TO_RADIANS
-            );
+        return dest.rotationZYX(
+            vector.z * DEGREES_TO_RADIANS,
+            vector.y * DEGREES_TO_RADIANS,
+            vector.x * DEGREES_TO_RADIANS
+        );
     }
 
     /**

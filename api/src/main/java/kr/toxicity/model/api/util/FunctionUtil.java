@@ -132,6 +132,22 @@ public final class FunctionUtil {
         return function instanceof TickThrottledFunction<T, R> throttledFunction ? new TickThrottledFunction<>(tick, throttledFunction.delegate) : new TickThrottledFunction<>(tick, function);
     }
 
+    /**
+     * Checks whether repeated reads of a supplier within one frame can be replaced by a single read.
+     * <pre>{@code
+     * boolean stable = FunctionUtil.isThrottled(FunctionUtil.throttleTickFloat(() -> 1F));
+     * }</pre>
+     *
+     * @param supplier the supplier
+     * @return true if the supplier is tick-throttled or constant
+     * @since 3.9.0
+     */
+    public static boolean isThrottled(@NotNull Object supplier) {
+        return supplier instanceof TickThrottledSupplier<?>
+            || supplier instanceof TickThrottledFloatSupplier
+            || supplier instanceof FloatConstantSupplier;
+    }
+
     private static class TickThrottledSupplier<T> implements Supplier<T> {
         private final long tick;
         private final Supplier<T> delegate;

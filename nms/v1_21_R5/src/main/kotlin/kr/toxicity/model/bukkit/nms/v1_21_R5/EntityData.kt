@@ -60,7 +60,11 @@ internal val DISPLAY_ROTATION = DISPLAY_SET[5] as EntityDataAccessor<Quaternionf
 internal class TransformationData {
 
     private var _duration = 0
-    private val duration get() = SynchedEntityData.DataValue(DISPLAY_INTERPOLATION_DURATION.id, DISPLAY_INTERPOLATION_DURATION.serializer, _duration)
+    private var durationValue: SynchedEntityData.DataValue<Int>? = null
+    private val duration: SynchedEntityData.DataValue<Int>
+        get() = durationValue?.takeIf { it.value == _duration }
+            ?: SynchedEntityData.DataValue(DISPLAY_INTERPOLATION_DURATION.id, DISPLAY_INTERPOLATION_DURATION.serializer, _duration)
+                .also { durationValue = it }
     private val translation = Item(Vector3f(), DISPLAY_TRANSLATION, MathUtil::isSimilar, Vector3f::set)
     private val scale = Item(Vector3f(), DISPLAY_SCALE, MathUtil::isSimilar, Vector3f::set)
     private val rotation = Item(Quaternionf(), DISPLAY_ROTATION, MathUtil::isSimilar, Quaternionf::set)
@@ -68,15 +72,23 @@ internal class TransformationData {
     fun packDirty(entityId: Int, dest: AnimationBundler) {
         val i = translation.cleanIndex + scale.cleanIndex + rotation.cleanIndex
         if (i == 0) return
-        (dest.mod as ModAnimationBundlerImpl).append(entityId) {
-            dest.standard += ClientboundSetEntityDataPacket(entityId, buildList(i + 2) {
-                add(DISPLAY_INTERPOLATION_DELAY)
-                translation.value?.let { appendPosition(it.value); add(it) }
-                rotation.value?.let { appendRotation(it.value); add(it) }
-                scale.value?.let { appendScale(it.value); add(it) }
-                appendDuration(_duration); add(duration)
-            })
-        }
+        val translationValue = translation.value
+        val rotationValue = rotation.value
+        val scaleValue = scale.value
+        (dest.mod as ModAnimationBundlerImpl).append(
+            entityId,
+            translationValue?.value,
+            rotationValue?.value,
+            scaleValue?.value,
+            _duration
+        )
+        dest.standard += ClientboundSetEntityDataPacket(entityId, buildList(i + 2) {
+            add(DISPLAY_INTERPOLATION_DELAY)
+            translationValue?.let { add(it) }
+            rotationValue?.let { add(it) }
+            scaleValue?.let { add(it) }
+            add(duration)
+        })
     }
 
     fun transform(
@@ -113,7 +125,7 @@ internal class TransformationData {
             _dirty = false
             forceValue
         } else null
-        val forceValue get() = SynchedEntityData.DataValue(accessor.id, accessor.serializer, initialValue)
+        val forceValue = SynchedEntityData.DataValue(accessor.id, accessor.serializer, initialValue)
 
         fun set(other: T) {
             if (dirtyChecker(initialValue, other)) return

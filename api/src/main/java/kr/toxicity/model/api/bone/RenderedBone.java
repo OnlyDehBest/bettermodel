@@ -30,7 +30,6 @@ import kr.toxicity.model.api.util.collection.SingletonSequencedSet;
 import kr.toxicity.model.api.util.function.BonePredicate;
 import kr.toxicity.model.api.util.function.FloatConstantSupplier;
 import kr.toxicity.model.api.util.function.FloatSupplier;
-import kr.toxicity.model.api.util.lock.DuplexLock;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetbrains.annotations.ApiStatus;
@@ -46,6 +45,7 @@ import java.util.SequencedSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.StampedLock;
 import java.util.function.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -461,7 +461,25 @@ public final class RenderedBone implements BoneEventHandler {
      * @param bundler receives the animation data
      */
     public void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler) {
-        state(uuid).sendTransformation(context, bundler);
+        sendTransformation(context, uuid, bundler, new TransformSample());
+    }
+
+    /**
+     * Sends this bone's transformation, sharing tick-throttled values with the other bones of the same frame.
+     * <pre>{@code
+     * var sample = new TransformSample();
+     * for (RenderedBone bone : pipeline) bone.sendTransformation(context, null, bundler, sample);
+     * }</pre>
+     *
+     * @param context the keyframe runtime context
+     * @param uuid the player state, or null for the global state
+     * @param bundler the bundler receiving the packets
+     * @param sample the values already read in this frame
+     * @since 3.9.0
+     */
+    @ApiStatus.Internal
+    public void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler, @NotNull TransformSample sample) {
+        state(uuid).sendTransformation(context, bundler, sample);
     }
 
     /**
@@ -830,7 +848,7 @@ public final class RenderedBone implements BoneEventHandler {
         private final Quaternionf localRotCache = new Quaternionf(), globalRotCache = new Quaternionf();
 
         //Lock
-        private final DuplexLock lock = new DuplexLock();
+        private final StampedLock lock = new StampedLock();
 
         private BoneStateHandler(@Nullable UUID uuid, @NotNull Consumer<UUID> consumer) {
             this.uuid = uuid;
@@ -842,7 +860,7 @@ public final class RenderedBone implements BoneEventHandler {
         }
 
         @NotNull BoneMovement after(@NotNull KeyframeRuntimeContext context) {
-            if (!updateAfter.compareAndSet(true, false)) return after;
+            if (!updateAfter.get() || !updateAfter.compareAndSet(true, false)) return after;
             var keyframe = state.afterKeyframe(AnimationProgress.EMPTY);
             var preventModifierUpdate = interpolationDuration() < 1;
             var def = keyframe.animate(context, defaultFrame, after);
@@ -877,7 +895,12 @@ public final class RenderedBone implements BoneEventHandler {
                 }
             }) || firstTick;
             if (result && updateAfter.compareAndSet(false, true)) {
-                lock.accessToWriteLock(() -> before.set(current));
+                var stamp = lock.writeLock();
+                try {
+                    before.set(current);
+                } finally {
+                    lock.unlockWrite(stamp);
+                }
                 updateCurrent.set(true);
             }
             firstTick = false;
@@ -899,12 +922,12 @@ public final class RenderedBone implements BoneEventHandler {
             return Math.round(frame + MathUtil.FLOAT_COMPARISON_EPSILON);
         }
 
-        private void sendTransformation(@NotNull KeyframeRuntimeContext context, @NotNull AnimationBundler bundler) {
-            if (!updateCurrent.compareAndSet(true, false)) return;
+        private void sendTransformation(@NotNull KeyframeRuntimeContext context, @NotNull AnimationBundler bundler, @NotNull TransformSample sample) {
+            if (!updateCurrent.get() || !updateCurrent.compareAndSet(true, false)) return;
             var after = after(context);
-            var movement = lock.accessToWriteLock(() -> current.set(after));
+            var movement = publishCurrent(after);
             if (transformer == null) return;
-            var mul = scale.getAsFloat();
+            var mul = sample.scale(scale);
             transformer.transform(
                 interpolationDuration(),
                 MathUtil.fma(
@@ -913,7 +936,7 @@ public final class RenderedBone implements BoneEventHandler {
                         .add(root.group.getPosition()),
                     mul,
                     itemStack.position()
-                ).add(defaultPosition.get()),
+                ).add(sample.position(defaultPosition)),
                 movement.scale()
                     .mul(itemStack.scale(), scaleCache)
                     .mul(mul)
@@ -923,9 +946,31 @@ public final class RenderedBone implements BoneEventHandler {
             );
         }
 
+        private @NotNull BoneMovement publishCurrent(@NotNull BoneMovement movement) {
+            var stamp = lock.writeLock();
+            try {
+                return current.set(movement);
+            } finally {
+                lock.unlockWrite(stamp);
+            }
+        }
+
+        private @NotNull BoneMovement interpolate(float progress, @NotNull BoneMovement cache) {
+            var stamp = lock.tryOptimisticRead();
+            if (stamp != 0L) {
+                var result = updateCurrent.get() ? cache.set(current) : before.lerp(current, progress, cache);
+                if (lock.validate(stamp)) return result;
+            }
+            stamp = lock.readLock();
+            try {
+                return updateCurrent.get() ? cache.set(current) : before.lerp(current, progress, cache);
+            } finally {
+                lock.unlockRead(stamp);
+            }
+        }
+
         private @NotNull Vector3f worldPosition(@NotNull BonePosition position, @NotNull BoneMovement cache) {
-            var progress = progress();
-            var interpolated = lock.accessToReadLock(() -> updateCurrent.get() ? cache.set(current) : before.lerp(current, progress, cache));
+            var interpolated = interpolate(progress(), cache);
             return MathUtil.fma(
                     interpolated.position()
                         .add(itemStack.offset())
@@ -942,7 +987,17 @@ public final class RenderedBone implements BoneEventHandler {
 
         private @NotNull Vector3f worldRotation() {
             var progress = progress();
-            return lock.accessToReadLock(() -> InterpolationUtil.lerp(before.rawRotation(), current.rawRotation(), progress));
+            var stamp = lock.tryOptimisticRead();
+            if (stamp != 0L) {
+                var result = InterpolationUtil.lerp(before.rawRotation(), current.rawRotation(), progress);
+                if (lock.validate(stamp)) return result;
+            }
+            stamp = lock.readLock();
+            try {
+                return InterpolationUtil.lerp(before.rawRotation(), current.rawRotation(), progress);
+            } finally {
+                lock.unlockRead(stamp);
+            }
         }
     }
 
