@@ -497,9 +497,11 @@ public final class EntityTrackerRegistry {
      * @since 1.15.2
      */
     public boolean isSpawned(@NotNull UUID uuid) {
-        return viewedPlayerMap.containsKey(uuid) && trackers()
-            .stream()
-            .anyMatch(t -> t.isSpawned(uuid));
+        if (!viewedPlayerMap.containsKey(uuid)) return false;
+        for (EntityTracker tracker : trackers()) {
+            if (tracker.isSpawned(uuid)) return true;
+        }
+        return false;
     }
 
     /**

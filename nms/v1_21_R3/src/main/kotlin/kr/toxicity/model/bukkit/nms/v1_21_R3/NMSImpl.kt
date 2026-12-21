@@ -36,6 +36,7 @@ import net.minecraft.core.NonNullList
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.Connection
 import net.minecraft.network.protocol.Packet
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.network.protocol.game.*
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
@@ -59,6 +60,7 @@ import net.minecraft.world.level.entity.PersistentEntitySectionManager
 import org.bukkit.craftbukkit.CraftWorld
 import org.bukkit.craftbukkit.entity.CraftEntity
 import org.bukkit.craftbukkit.entity.CraftPlayer
+import org.bukkit.persistence.PersistentDataType
 import org.joml.Vector3d
 import java.util.*
 import java.util.function.Consumer
@@ -123,13 +125,20 @@ class NMSImpl : NMS {
         list.send(channel)
     }
 
-    private fun ClientboundSetEntityDataPacket.toRegistryDataPacket(uuid: UUID, registry: EntityTrackerRegistry) = ClientboundSetEntityDataPacket(id, packedItems().map {
-        if (it.id == SHARED_FLAG) SynchedEntityData.DataValue(
-            it.id,
-            EntityDataSerializers.BYTE,
-            registry.entityFlag(uuid, it.value() as Byte)
-        ) else it
-    })
+    private fun ClientboundSetEntityDataPacket.toRegistryDataPacket(uuid: UUID, registry: EntityTrackerRegistry): ClientboundSetEntityDataPacket {
+        val items = packedItems()
+        var replaced: MutableList<SynchedEntityData.DataValue<*>>? = null
+        for (index in items.indices) {
+            val item = items[index]
+            if (item.id != SHARED_FLAG) continue
+            val current = item.value() as Byte
+            val flag = registry.entityFlag(uuid, current)
+            if (flag == current) continue
+            val copy = replaced ?: ArrayList(items).also { replaced = it }
+            copy[index] = SynchedEntityData.DataValue(item.id, EntityDataSerializers.BYTE, flag)
+        }
+        return replaced?.let { ClientboundSetEntityDataPacket(id, it) } ?: this
+    }
 
     inner class PlayerChannelHandlerImpl(
         private val player: CraftPlayer
@@ -140,6 +149,7 @@ class NMSImpl : NMS {
         // Follow the client's entity types until removal is written, even after world lookup stops finding them.
         private val hitBoxIds = IntOpenHashSet()
         private var dimension = connection.player.level().dimension()
+        private val flushCoalescer = FlushCoalescer(::isBetterModelPacket)
 
         init {
             val pipeline = getConnection(connection).channel.pipeline()
@@ -183,9 +193,7 @@ class NMSImpl : NMS {
 
         private fun <T : ClientGamePacketListener> Packet<in T>.handle(): Packet<in T>? {
             when (this) {
-                is ClientboundBundlePacket -> return if (subPackets() is Keyed) this else ClientboundBundlePacket(subPackets().mapNotNull {
-                    it.handle()
-                })
+                is ClientboundBundlePacket -> return handleBundle()
                 is ClientboundAddEntityPacket -> {
                     hitBoxIds.remove(id)
                     val entity = id.toPlayerEntity() ?: return this
@@ -193,6 +201,7 @@ class NMSImpl : NMS {
                         hitBoxIds.add(id)
                         return entity.toFakeAddPacket()
                     }
+                    if (!entity.mayHaveRegistry()) return this
                     val wrap = entity.bukkitEntity.wrap()
                     BetterModel.registry(wrap).ifPresent {
                         wrap.taskLater(1) {
@@ -201,14 +210,11 @@ class NMSImpl : NMS {
                     }
                 }
                 is ClientboundRemoveEntitiesPacket -> {
-                    entityIds
-                        .asSequence()
-                        .mapNotNull {
-                            if (hitBoxIds.remove(it)) null else it.toRegistry()
-                        }
-                        .forEach {
-                            it.remove()
-                        }
+                    val iterator = entityIds.iterator()
+                    while (iterator.hasNext()) {
+                        val entityId = iterator.nextInt()
+                        if (!hitBoxIds.remove(entityId)) entityId.toRegistry()?.remove()
+                    }
                 }
                 is ClientboundSetPassengersPacket -> {
                     vehicle.toRegistry()?.let {
@@ -256,10 +262,54 @@ class NMSImpl : NMS {
             return this
         }
 
+        private fun ClientboundBundlePacket.handleBundle(): ClientboundBundlePacket {
+            val source = subPackets()
+            if (source is Keyed) return this
+            var handled = if (source is Collection<*>) null else ArrayList<Packet<in ClientGamePacketListener>>()
+            var unchanged = 0
+            for (subPacket in source) {
+                val result = subPacket.handle()
+                if (handled == null) {
+                    if (result === subPacket) {
+                        unchanged++
+                        continue
+                    }
+                    handled = ArrayList(source.take(unchanged))
+                }
+                if (result != null) handled.add(result)
+            }
+            return handled?.let { ClientboundBundlePacket(it) } ?: this
+        }
+
+        private fun Entity.mayHaveRegistry() = BetterModel.registryOrNull(uuid) != null ||
+                bukkitEntity.persistentDataContainer.has(BaseBukkitEntity.TRACKING_ID, PersistentDataType.STRING)
+
+        private fun isBetterModelPacket(message: Any) = when (message) {
+            is ClientboundBundlePacket -> message.subPackets() is PacketBundlerImpl
+            is ClientboundCustomPayloadPacket -> message.payload().type().id().toString() == ModAnimationBundlerImpl.KEY
+            else -> false
+        }
+
         override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
             val packet = if (msg is Packet<*>) msg.handle() else msg
             if (packet == null) promise.trySuccess()
-            else super.write(ctx, packet, promise)
+            else {
+                flushCoalescer.written(packet)
+                super.write(ctx, packet, promise)
+            }
+        }
+
+        override fun flush(ctx: ChannelHandlerContext) {
+            flushCoalescer.flush(ctx)
+        }
+
+        override fun close(ctx: ChannelHandlerContext, promise: ChannelPromise) {
+            flushCoalescer.flushPending(ctx)
+            super.close(ctx, promise)
+        }
+
+        override fun handlerRemoved(ctx: ChannelHandlerContext) {
+            flushCoalescer.flushPending(ctx)
         }
 
         override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
