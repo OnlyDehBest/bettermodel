@@ -36,7 +36,6 @@ import net.minecraft.core.NonNullList
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.Connection
 import net.minecraft.network.protocol.Packet
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.network.protocol.game.*
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
@@ -149,7 +148,6 @@ class NMSImpl : NMS {
         // Follow the client's entity types until removal is written, even after world lookup stops finding them.
         private val hitBoxIds = IntOpenHashSet()
         private var dimension = connection.player.level().dimension()
-        private val flushCoalescer = FlushCoalescer(::isBetterModelPacket)
 
         init {
             val pipeline = getConnection(connection).channel.pipeline()
@@ -284,32 +282,10 @@ class NMSImpl : NMS {
         private fun Entity.mayHaveRegistry() = BetterModel.registryOrNull(uuid) != null ||
                 bukkitEntity.persistentDataContainer.has(BaseBukkitEntity.TRACKING_ID, PersistentDataType.STRING)
 
-        private fun isBetterModelPacket(message: Any) = when (message) {
-            is ClientboundBundlePacket -> message.subPackets() is PacketBundlerImpl
-            is ClientboundCustomPayloadPacket -> message.payload().type().id().toString() == ModAnimationBundlerImpl.KEY
-            else -> false
-        }
-
         override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
             val packet = if (msg is Packet<*>) msg.handle() else msg
             if (packet == null) promise.trySuccess()
-            else {
-                flushCoalescer.written(packet)
-                super.write(ctx, packet, promise)
-            }
-        }
-
-        override fun flush(ctx: ChannelHandlerContext) {
-            flushCoalescer.flush(ctx)
-        }
-
-        override fun close(ctx: ChannelHandlerContext, promise: ChannelPromise) {
-            flushCoalescer.flushPending(ctx)
-            super.close(ctx, promise)
-        }
-
-        override fun handlerRemoved(ctx: ChannelHandlerContext) {
-            flushCoalescer.flushPending(ctx)
+            else super.write(ctx, packet, promise)
         }
 
         override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
