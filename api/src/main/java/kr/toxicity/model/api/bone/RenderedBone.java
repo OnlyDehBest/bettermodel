@@ -33,7 +33,6 @@ import kr.toxicity.model.api.util.function.FloatSupplier;
 import lombok.Getter;
 import lombok.Setter;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.joml.Quaternionf;
@@ -60,13 +59,11 @@ public final class RenderedBone implements BoneEventHandler {
     private static final BonePosition EMPTY_POSITION = new BonePosition(EMPTY_VECTOR, EMPTY_VECTOR, null);
 
     @Getter
-    @NotNull
     final RendererGroup group;
     private final BoneMovement defaultFrame;
     private volatile BoneRenderContext renderContext;
     private final BoneEventDispatcher eventDispatcher = new BoneEventDispatcher();
 
-    @NotNull
     @Getter
     final RenderedBone root;
     @Nullable
@@ -74,7 +71,7 @@ public final class RenderedBone implements BoneEventHandler {
     final RenderedBone parent;
     final RenderedBone[] children;
 
-    private volatile SequencedSet<RenderedBone> flattenBones;
+    private volatile @Nullable SequencedSet<RenderedBone> flattenBones;
     @Getter
     private final boolean dummyBone;
     private final Object itemLock = new Object();
@@ -123,11 +120,11 @@ public final class RenderedBone implements BoneEventHandler {
      */
     @ApiStatus.Internal
     public RenderedBone(
-        @NotNull RendererGroup group,
+        RendererGroup group,
         @Nullable RenderedBone parent,
-        @NotNull BoneRenderContext context,
-        @NotNull BoneMovement movement,
-        @NotNull Function<RenderedBone, RenderedBone[]> childrenMapper
+        BoneRenderContext context,
+        BoneMovement movement,
+        Function<RenderedBone, RenderedBone[]> childrenMapper
     ) {
         this.group = group;
         this.parent = parent;
@@ -155,7 +152,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @param solver the solver that receives the chain
      */
-    public void locator(@NotNull BoneIKSolver solver) {
+    public void locator(BoneIKSolver solver) {
         if (getGroup().getParent() instanceof BlueprintElement.NullObject nullObject) {
             var ikChainConfig = nullObject.config();
             if (ikChainConfig == null) return;
@@ -163,19 +160,19 @@ public final class RenderedBone implements BoneEventHandler {
         }
     }
 
-    private @NotNull BoneStateHandler state(@Nullable PlatformPlayer player) {
+    private BoneStateHandler state(@Nullable PlatformPlayer player) {
         return state(player != null ? player.uuid() : null);
     }
 
-    @NotNull BoneStateHandler state(@Nullable UUID uuid) {
+    BoneStateHandler state(@Nullable UUID uuid) {
         return uuid == null ? globalState : perPlayerState.getOrDefault(uuid, globalState);
     }
 
-    private @NotNull BoneStateHandler getOrCreateState(@Nullable PlatformPlayer player) {
+    private BoneStateHandler getOrCreateState(@Nullable PlatformPlayer player) {
         return getOrCreateState(player != null ? player.uuid() : null);
     }
 
-    private @NotNull BoneStateHandler getOrCreateState(@Nullable UUID uuid) {
+    private BoneStateHandler getOrCreateState(@Nullable UUID uuid) {
         return uuid == null ? globalState : perPlayerState.computeIfAbsent(uuid, u -> {
             eventDispatcher.onStateCreated(this, u);
             return new BoneStateHandler(u, targetUUID -> eventDispatcher.onStateRemoved(this, targetUUID));
@@ -192,7 +189,7 @@ public final class RenderedBone implements BoneEventHandler {
     }
 
     @Override
-    public @NotNull BoneEventDispatcher eventDispatcher() {
+    public BoneEventDispatcher eventDispatcher() {
         return eventDispatcher;
     }
 
@@ -202,7 +199,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param predicate selects the bone whose item can be replaced
      * @return whether the update was applied to the display
      */
-    public boolean updateItem(@NotNull Predicate<RenderedBone> predicate) {
+    public boolean updateItem(Predicate<RenderedBone> predicate) {
         return itemStack(predicate, itemMapper.apply(renderContext, itemStack));
     }
 
@@ -212,7 +209,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param context the context used by the item mapper
      * @return whether the update was applied to the display
      */
-    public boolean updateItem(@NotNull BoneRenderContext context) {
+    public boolean updateItem(BoneRenderContext context) {
         synchronized (this) {
             renderContext = context;
         }
@@ -226,7 +223,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param listener hit box listener
      * @return success
      */
-    public boolean createHitBox(@NotNull BaseEntity entity, @NotNull Predicate<RenderedBone> predicate, @Nullable HitBoxListener listener) {
+    public boolean createHitBox(BaseEntity entity, Predicate<RenderedBone> predicate, @Nullable HitBoxListener listener) {
         if (predicate.test(this)) {
             var previous = hitBox;
             synchronized (this) {
@@ -248,7 +245,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param consumer nametag consumer
      * @return success
      */
-    public boolean createNametag(@NotNull Predicate<RenderedBone> predicate, @NotNull Consumer<ModelNametag> consumer) {
+    public boolean createNametag(Predicate<RenderedBone> predicate, Consumer<ModelNametag> consumer) {
         if (nametag == null && predicate.test(this)) {
             synchronized (this) {
                 if (nametag != null) return false;
@@ -265,7 +262,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param enchant should enchant
      * @return success or not
      */
-    public boolean enchant(@NotNull Predicate<RenderedBone> predicate, boolean enchant) {
+    public boolean enchant(Predicate<RenderedBone> predicate, boolean enchant) {
         return itemStack(predicate, itemStack.modify(i -> i.enchant(enchant)));
     }
 
@@ -273,7 +270,7 @@ public final class RenderedBone implements BoneEventHandler {
      * Sets the scale of this bone
      * @param scale scale
      */
-    public void scale(@NotNull FloatSupplier scale) {
+    public void scale(FloatSupplier scale) {
         this.scale = scale;
     }
 
@@ -283,7 +280,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param consumer consumer
      * @return success or not
      */
-    public boolean applyAtDisplay(@NotNull Predicate<RenderedBone> predicate, @NotNull Consumer<ModelDisplay> consumer) {
+    public boolean applyAtDisplay(Predicate<RenderedBone> predicate, Consumer<ModelDisplay> consumer) {
         if (display != null && predicate.test(this)) {
             consumer.accept(display);
             return true;
@@ -300,7 +297,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @return true if the updated item was applied to a display
      * @since 3.9.0
      */
-    public boolean setTexture(@NotNull Predicate<RenderedBone> predicate, @NotNull TextureIdentifier identifier) {
+    public boolean setTexture(Predicate<RenderedBone> predicate, TextureIdentifier identifier) {
         if (!predicate.test(this)) return false;
         return textureModelData.set(identifier) && itemStack(BonePredicate.TRUE, itemStack.modify(textureModelData::applyAs));
     }
@@ -315,7 +312,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @return true if the resulting item was applied to a display
      * @since 3.9.0
      */
-    public boolean updateTexture(@NotNull Predicate<RenderedBone> predicate, @NotNull TextureUpdateCommand command) {
+    public boolean updateTexture(Predicate<RenderedBone> predicate, TextureUpdateCommand command) {
         if (!predicate.test(this)) return false;
         textureModelData.update(command);
         return itemStack(BonePredicate.TRUE, itemStack.modify(textureModelData::applyAs));
@@ -327,7 +324,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param itemStack target item
      * @return success
      */
-    public boolean itemStack(@NotNull Predicate<RenderedBone> predicate, @NotNull TransformedItemStack itemStack) {
+    public boolean itemStack(Predicate<RenderedBone> predicate, TransformedItemStack itemStack) {
         if (this.itemStack != itemStack && predicate.test(this)) {
             synchronized (itemLock) {
                 if (this.itemStack == itemStack) return false;
@@ -345,7 +342,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param function animation consumer
      * @return whether to success
      */
-    public synchronized boolean addLocalRotModifier(@NotNull Predicate<RenderedBone> predicate, @NotNull Function<Quaternionf, Quaternionf> function) {
+    public synchronized boolean addLocalRotModifier(Predicate<RenderedBone> predicate, Function<Quaternionf, Quaternionf> function) {
         if (predicate.test(this)) {
             localRotModifier = localRotModifier.andThen(function);
             return true;
@@ -359,7 +356,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param function animation consumer
      * @return whether to success
      */
-    public synchronized boolean addGlobalRotModifier(@NotNull Predicate<RenderedBone> predicate, @NotNull Function<Quaternionf, Quaternionf> function) {
+    public synchronized boolean addGlobalRotModifier(Predicate<RenderedBone> predicate, Function<Quaternionf, Quaternionf> function) {
         if (predicate.test(this)) {
             globalRotModifier = globalRotModifier.andThen(function);
             return true;
@@ -373,7 +370,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param function animation consumer
      * @return whether to success
      */
-    public synchronized boolean addPositionModifier(@NotNull Predicate<RenderedBone> predicate, @NotNull Function<Vector3f, Vector3f> function) {
+    public synchronized boolean addPositionModifier(Predicate<RenderedBone> predicate, Function<Vector3f, Vector3f> function) {
         if (predicate.test(this)) {
             positionModifier = positionModifier.andThen(function);
             return true;
@@ -388,7 +385,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param bundler receives the display rotation packet
      * @return whether this bone has a display
      */
-    public boolean rotate(@NotNull ModelRotation rotation, @NotNull PacketBundler bundler) {
+    public boolean rotate(ModelRotation rotation, PacketBundler bundler) {
         this.rotation = rotation;
         if (display != null) {
             display.rotate(rotation, bundler);
@@ -412,13 +409,13 @@ public final class RenderedBone implements BoneEventHandler {
      * @param uuid the viewer UUID
      * @return whether that state exists and is on its first update or advanced
      */
-    public boolean tick(@NotNull UUID uuid) {
+    public boolean tick(UUID uuid) {
         var get = perPlayerState.get(uuid);
         return get != null && get.tick();
     }
 
     @ApiStatus.Internal
-    public void discardPlayerState(@NotNull UUID uuid) {
+    public void discardPlayerState(UUID uuid) {
         perPlayerState.remove(uuid);
     }
 
@@ -427,7 +424,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @param bundler receives the metadata packet
      */
-    public void dirtyUpdate(@NotNull PacketBundler bundler) {
+    public void dirtyUpdate(PacketBundler bundler) {
         var d = display;
         if (d != null) d.sendDirtyEntityData(bundler);
     }
@@ -438,7 +435,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param showItem whether to show the item
      * @param bundler receives the metadata packet
      */
-    public void forceUpdate(boolean showItem, @NotNull PacketBundler bundler) {
+    public void forceUpdate(boolean showItem, PacketBundler bundler) {
         var d = display;
         if (d != null) d.sendEntityData(showItem, bundler);
     }
@@ -448,7 +445,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @param bundler receives the metadata packet
      */
-    public void forceUpdate(@NotNull PacketBundler bundler) {
+    public void forceUpdate(PacketBundler bundler) {
         var d = display;
         if (d != null) d.sendEntityData(!d.invisible(), bundler);
     }
@@ -460,7 +457,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param uuid the viewer UUID, or {@code null} for the shared state
      * @param bundler receives the animation data
      */
-    public void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler) {
+    public void sendTransformation(KeyframeRuntimeContext context, @Nullable UUID uuid, AnimationBundler bundler) {
         sendTransformation(context, uuid, bundler, new TransformSample());
     }
 
@@ -478,17 +475,28 @@ public final class RenderedBone implements BoneEventHandler {
      * @since 3.9.0
      */
     @ApiStatus.Internal
-    public void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler, @NotNull TransformSample sample) {
+    public void sendTransformation(KeyframeRuntimeContext context, @Nullable UUID uuid, AnimationBundler bundler, TransformSample sample) {
         state(uuid).sendTransformation(context, bundler, sample);
     }
 
     /**
-     * Queues the shared display transform if the bone has a display transformer.
+     * Queues the last display transformation for a viewer, even when the pose has
+     * not changed. If the viewer has no override, the bone uses its shared state.
+     * Bones without a display transformer add no packets.
      *
+     * <pre>{@code
+     * var bundler = pipeline.createBundler();
+     * bone.forceTransformation(channel.uuid(), bundler);
+     * if (bundler.isNotEmpty()) bundler.send(channel);
+     * }</pre>
+     *
+     * @param uuid the viewer UUID, or {@code null} for the shared state
      * @param bundler receives the transformation packet
+     * @see #sendTransformation(KeyframeRuntimeContext, UUID, AnimationBundler)
+     * @since 3.9.0
      */
-    public void forceTransformation(@NotNull PacketBundler bundler) {
-        var d = globalState.transformer;
+    public void forceTransformation(@Nullable UUID uuid, PacketBundler bundler) {
+        var d = state(uuid).transformer;
         if (d != null) d.sendTransformation(bundler);
     }
 
@@ -506,7 +514,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the position relative to the tracker origin
      */
-    public @NotNull Vector3f worldPosition() {
+    public Vector3f worldPosition() {
         return worldPosition(EMPTY_POSITION);
     }
 
@@ -516,7 +524,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param position the offset and animation state selection
      * @return the position relative to the tracker origin
      */
-    public @NotNull Vector3f worldPosition(@NotNull BonePosition position) {
+    public Vector3f worldPosition(BonePosition position) {
         return worldPosition(position, new BoneMovement());
     }
 
@@ -526,7 +534,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param cache mutable storage overwritten during evaluation
      * @return the position vector backed by {@code cache}
      */
-    public @NotNull Vector3f worldPosition(@NotNull BoneMovement cache) {
+    public Vector3f worldPosition(BoneMovement cache) {
         return worldPosition(EMPTY_POSITION, cache);
     }
 
@@ -537,7 +545,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param cache mutable storage overwritten during evaluation
      * @return the position vector backed by {@code cache}
      */
-    public @NotNull Vector3f worldPosition(@NotNull BonePosition position, @NotNull BoneMovement cache) {
+    public Vector3f worldPosition(BonePosition position, BoneMovement cache) {
         return state(position.state()).worldPosition(position, cache);
     }
 
@@ -546,7 +554,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the interpolated rotation
      */
-    public @NotNull Vector3f worldRotation() {
+    public Vector3f worldRotation() {
         return worldRotation(null);
     }
 
@@ -556,7 +564,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param uuid the viewer UUID, or {@code null} for the shared state
      * @return the interpolated rotation
      */
-    public @NotNull Vector3f worldRotation(@Nullable UUID uuid) {
+    public Vector3f worldRotation(@Nullable UUID uuid) {
         return state(uuid).worldRotation();
     }
 
@@ -565,19 +573,19 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @param movement supplies the base offset
      */
-    public void defaultPosition(@NotNull Supplier<Vector3f> movement) {
+    public void defaultPosition(Supplier<Vector3f> movement) {
         defaultPosition = movement;
     }
 
-    private @NotNull Vector3f modifiedPosition(boolean preventModifierUpdate) {
+    private Vector3f modifiedPosition(boolean preventModifierUpdate) {
         return preventModifierUpdate ? lastModifiedPosition : (lastModifiedPosition = positionModifier.apply(lastModifiedPosition.set(EMPTY_VECTOR)));
     }
 
-    private @NotNull Quaternionf modifiedLocalRot(boolean preventModifierUpdate) {
+    private Quaternionf modifiedLocalRot(boolean preventModifierUpdate) {
         return preventModifierUpdate ? lastModifiedLocalRot : (lastModifiedLocalRot = localRotModifier.apply(lastModifiedLocalRot.identity()));
     }
 
-    private @NotNull Quaternionf modifiedGlobalRot(boolean preventModifierUpdate) {
+    private Quaternionf modifiedGlobalRot(boolean preventModifierUpdate) {
         return preventModifierUpdate ? lastModifiedGlobalRot : (lastModifiedGlobalRot = globalRotModifier.apply(lastModifiedGlobalRot.identity()));
     }
 
@@ -587,7 +595,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param predicate selects eligible bones
      * @return whether a tint change was applied to the display
      */
-    public boolean tint(@NotNull Predicate<RenderedBone> predicate) {
+    public boolean tint(Predicate<RenderedBone> predicate) {
         return tint(predicate, previousTint);
     }
 
@@ -598,7 +606,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param tint the new tint
      * @return whether a tint change was applied to the display
      */
-    public boolean tint(@NotNull Predicate<RenderedBone> predicate, int tint) {
+    public boolean tint(Predicate<RenderedBone> predicate, int tint) {
         if (this.tint != tint && predicate.test(this)) {
             synchronized (itemLock) {
                 if (this.tint == tint) return false;
@@ -618,7 +626,7 @@ public final class RenderedBone implements BoneEventHandler {
         return false;
     }
 
-    private void applyItem(@NotNull ModelDisplay targetDisplay) {
+    private void applyItem(ModelDisplay targetDisplay) {
         targetDisplay.item(itemStack.isAir() ? itemStack.itemStack() : BetterModel.nms().tint(itemStack.itemStack(), tint));
     }
 
@@ -628,7 +636,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param location the target location
      * @param bundler receives the teleport packet
      */
-    public void teleport(@NotNull PlatformLocation location, @NotNull PacketBundler bundler) {
+    public void teleport(PlatformLocation location, PacketBundler bundler) {
         if (display != null) display.teleport(location, bundler);
     }
 
@@ -638,7 +646,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param hide whether to hide the item when spawning the display
      * @param bundler receives the spawn and transformation packets
      */
-    public void spawn(boolean hide, @NotNull PacketBundler bundler) {
+    public void spawn(boolean hide, PacketBundler bundler) {
         if (display != null) display.spawn(!hide && !display.invisible(), bundler);
         var transformer = globalState.transformer;
         if (transformer != null) transformer.sendTransformation(bundler);
@@ -653,7 +661,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param removeTask callback passed to the animation state for removal
      * @return whether an animation track was added
      */
-    public boolean addAnimation(@NotNull AnimationOverrideState overrideState, @NotNull BlueprintAnimation animator, @NotNull AnimationModifier modifier, @NotNull Runnable removeTask) {
+    public boolean addAnimation(AnimationOverrideState overrideState, BlueprintAnimation animator, AnimationModifier modifier, Runnable removeTask) {
         var get = animator.animator().get(name());
         if (get == null && modifier.override(animator.override()) && overrideState.shouldSkip()) return false;
         var type = modifier.type(animator.loop());
@@ -671,7 +679,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param modifier selects the viewer and playback options
      * @return whether the replacement was attempted after applying the override rules
      */
-    public boolean replaceAnimation(@NotNull AnimationOverrideState overrideState, @NotNull String target, @NotNull BlueprintAnimation animator, @NotNull AnimationModifier modifier) {
+    public boolean replaceAnimation(AnimationOverrideState overrideState, String target, BlueprintAnimation animator, AnimationModifier modifier) {
         var get = animator.animator().get(name());
         if (get == null && modifier.override(animator.override()) && overrideState.shouldSkip()) return false;
         var type = modifier.type(animator.loop());
@@ -687,7 +695,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param player the viewer, or {@code null} for the shared state
      * @return whether the filter matched and the named animation was stopped
      */
-    public boolean stopAnimation(@NotNull Predicate<RenderedBone> filter, @NotNull String name, @Nullable PlatformPlayer player) {
+    public boolean stopAnimation(Predicate<RenderedBone> filter, String name, @Nullable PlatformPlayer player) {
         return filter.test(this) && state(player).state.stopAnimation(name);
     }
 
@@ -695,7 +703,7 @@ public final class RenderedBone implements BoneEventHandler {
      * Queues removal of the display and nametag, if present.
      * @param bundler packet bundler
      */
-    public void remove(@NotNull PacketBundler bundler) {
+    public void remove(PacketBundler bundler) {
         if (display != null) display.remove(bundler);
         if (nametag != null) nametag.remove(bundler);
     }
@@ -711,7 +719,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @return {@code true} if the parent is an instance of {@code elementClass}; {@code false} otherwise
      * @since 3.6.0
      */
-    public boolean isDerivedFrom(@NotNull Class<? extends BlueprintElement> elementClass) {
+    public boolean isDerivedFrom(Class<? extends BlueprintElement> elementClass) {
         return elementClass.isInstance(getGroup().getParent());
     }
 
@@ -720,7 +728,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the root group position
      */
-    public @NotNull Vector3f rootPosition() {
+    public Vector3f rootPosition() {
         return root.group.getPosition();
     }
 
@@ -729,7 +737,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return a stream beginning with this bone
      */
-    public @NotNull Stream<RenderedBone> flatten() {
+    public Stream<RenderedBone> flatten() {
         return flattenBones().stream();
     }
 
@@ -739,7 +747,6 @@ public final class RenderedBone implements BoneEventHandler {
      * @return the cached unmodifiable set, beginning with this bone
      */
     @Unmodifiable
-    @NotNull
     public SequencedSet<RenderedBone> flattenBones() {
         SequencedSet<RenderedBone> set;
         if ((set = flattenBones) != null) return set;
@@ -762,7 +769,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param mapper evaluates each bone with its inherited predicate
      * @return whether any evaluation returned {@code true}
      */
-    public boolean matchTree(@NotNull BonePredicate predicate, @NotNull BiPredicate<RenderedBone, BonePredicate> mapper) {
+    public boolean matchTree(BonePredicate predicate, BiPredicate<RenderedBone, BonePredicate> mapper) {
         var parentResult = mapper.test(this, predicate);
         var childPredicate = predicate.children(parentResult);
         for (RenderedBone value : children) {
@@ -778,7 +785,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param mapper evaluates each bone with its inherited override state
      * @return whether any evaluation returned {@code true}
      */
-    public boolean matchAnimation(@NotNull AnimationOverrideState overrideState, @NotNull BiPredicate<RenderedBone, AnimationOverrideState> mapper) {
+    public boolean matchAnimation(AnimationOverrideState overrideState, BiPredicate<RenderedBone, AnimationOverrideState> mapper) {
         var parentResult = mapper.test(this, overrideState);
         if (parentResult) overrideState = AnimationOverrideState.MATCHED;
         for (RenderedBone value : children) {
@@ -792,7 +799,6 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the hitbox position relative to the tracker origin
      */
-    @NotNull
     public Vector3f hitBoxPosition() {
         return hitBoxPosition(new BoneMovement());
     }
@@ -803,8 +809,7 @@ public final class RenderedBone implements BoneEventHandler {
      * @param cache mutable storage overwritten during evaluation
      * @return the hitbox position vector backed by {@code cache}
      */
-    @NotNull
-    public Vector3f hitBoxPosition(@NotNull BoneMovement cache) {
+    public Vector3f hitBoxPosition(BoneMovement cache) {
         return worldPosition(group.getHitboxPosition(), cache);
     }
 
@@ -822,7 +827,6 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the model rotation
      */
-    @NotNull
     public ModelRotation rotation() {
         return rotation;
     }
@@ -835,7 +839,7 @@ public final class RenderedBone implements BoneEventHandler {
         //States
         private final AnimationStateHandler<AnimationProgress> state;
         private final BoneMovement before = new BoneMovement(), after = new BoneMovement(), current = new BoneMovement();
-        private final DisplayTransformer transformer = display != null ? display.createTransformer() : null;
+        private final @Nullable DisplayTransformer transformer = display != null ? display.createTransformer() : null;
 
         //Flags
         private boolean firstTick = true;
@@ -850,7 +854,7 @@ public final class RenderedBone implements BoneEventHandler {
         //Lock
         private final StampedLock lock = new StampedLock();
 
-        private BoneStateHandler(@Nullable UUID uuid, @NotNull Consumer<UUID> consumer) {
+        private BoneStateHandler(@Nullable UUID uuid, Consumer<UUID> consumer) {
             this.uuid = uuid;
             this.consumer = consumer;
             state = new AnimationStateHandler<>(
@@ -859,7 +863,7 @@ public final class RenderedBone implements BoneEventHandler {
             );
         }
 
-        @NotNull BoneMovement after(@NotNull KeyframeRuntimeContext context) {
+        BoneMovement after(KeyframeRuntimeContext context) {
             if (!updateAfter.get() || !updateAfter.compareAndSet(true, false)) return after;
             var keyframe = state.afterKeyframe(AnimationProgress.EMPTY);
             var preventModifierUpdate = interpolationDuration() < 1;
@@ -917,12 +921,10 @@ public final class RenderedBone implements BoneEventHandler {
          * @return the duration in whole Minecraft ticks, or zero when interpolation is skipped
          */
         private int interpolationDuration() {
-            if (skipInterpolation) return 0;
-            var frame = state.frame();
-            return Math.round(frame + MathUtil.FLOAT_COMPARISON_EPSILON);
+            return skipInterpolation ? 0 : state.frameTicks();
         }
 
-        private void sendTransformation(@NotNull KeyframeRuntimeContext context, @NotNull AnimationBundler bundler, @NotNull TransformSample sample) {
+        private void sendTransformation(KeyframeRuntimeContext context, AnimationBundler bundler, TransformSample sample) {
             if (!updateCurrent.get() || !updateCurrent.compareAndSet(true, false)) return;
             var after = after(context);
             var movement = publishCurrent(after);
@@ -946,7 +948,7 @@ public final class RenderedBone implements BoneEventHandler {
             );
         }
 
-        private @NotNull BoneMovement publishCurrent(@NotNull BoneMovement movement) {
+        private BoneMovement publishCurrent(BoneMovement movement) {
             var stamp = lock.writeLock();
             try {
                 return current.set(movement);
@@ -955,7 +957,7 @@ public final class RenderedBone implements BoneEventHandler {
             }
         }
 
-        private @NotNull BoneMovement interpolate(float progress, @NotNull BoneMovement cache) {
+        private BoneMovement interpolate(float progress, BoneMovement cache) {
             var stamp = lock.tryOptimisticRead();
             if (stamp != 0L) {
                 var result = updateCurrent.get() ? cache.set(current) : before.lerp(current, progress, cache);
@@ -969,7 +971,7 @@ public final class RenderedBone implements BoneEventHandler {
             }
         }
 
-        private @NotNull Vector3f worldPosition(@NotNull BonePosition position, @NotNull BoneMovement cache) {
+        private Vector3f worldPosition(BonePosition position, BoneMovement cache) {
             var interpolated = interpolate(progress(), cache);
             return MathUtil.fma(
                     interpolated.position()
@@ -985,7 +987,7 @@ public final class RenderedBone implements BoneEventHandler {
                 .rotateY(-rotation.radianY());
         }
 
-        private @NotNull Vector3f worldRotation() {
+        private Vector3f worldRotation() {
             var progress = progress();
             var stamp = lock.tryOptimisticRead();
             if (stamp != 0L) {
@@ -1006,7 +1008,7 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the group name
      */
-    public @NotNull BoneName name() {
+    public BoneName name() {
         return getGroup().name();
     }
 
@@ -1015,12 +1017,12 @@ public final class RenderedBone implements BoneEventHandler {
      *
      * @return the group UUID
      */
-    public @NotNull UUID uuid() {
+    public UUID uuid() {
         return getGroup().uuid();
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (obj == this) return true;
         if (!(obj instanceof RenderedBone bone)) return false;
         return uuid().equals(bone.uuid());

@@ -7,13 +7,10 @@
 
 package kr.toxicity.model.api.animation;
 
-import kr.toxicity.model.api.tracker.Tracker;
-import kr.toxicity.model.api.util.MathUtil;
 import kr.toxicity.model.api.util.collection.PriorityMap;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
@@ -21,7 +18,9 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 /**
- * Animation state handler
+ * Tracks the previous and current frames of the active animation.
+ * The transition callback receives a null previous frame on entry and a null target on exit.
+ *
  * @param <T> timed value
  */
 @RequiredArgsConstructor
@@ -29,59 +28,57 @@ import java.util.function.BooleanSupplier;
 public final class AnimationStateHandler<T extends Timed> {
 
     private final T initialValue;
-    private final BiConsumer<T, T> setConsumer;
+    private final BiConsumer<@Nullable T, @Nullable T> setConsumer;
 
     private final PriorityMap<String, TreeIterator> animators = new PriorityMap<>();
 
     private volatile boolean forceUpdate;
 
     @Getter
-    private int delay;
-    private volatile TreeIterator currentIterator = null;
-    private volatile T beforeKeyframe = null, afterKeyframe = null;
+    private int delayTicks;
+    private volatile @Nullable TreeIterator currentIterator = null;
+    private volatile @Nullable T beforeKeyframe = null, afterKeyframe = null;
 
     /**
      * Checks this keyframe has been finished
      * @return finished
      */
     public boolean keyframeFinished() {
-        return delay <= 0;
+        return delayTicks <= 0;
     }
 
     /**
-     * Gets before keyframe
-     * @return before keyframe
+     * Returns the previous keyframe.
+     * @return the frame, or {@code null} if unavailable
      */
-    public T beforeKeyframe() {
+    public @Nullable T beforeKeyframe() {
         return beforeKeyframe;
     }
 
     /**
-     * Gets after keyframe
-     * @return after keyframe
+     * Returns the target keyframe.
+     * @return the frame, or {@code null} if unavailable
      */
-    public T afterKeyframe() {
+    public @Nullable T afterKeyframe() {
         return afterKeyframe;
     }
 
     /**
-     * Gets before keyframe
-     * @param defaultValue default value
-     * @return before keyframe
+     * Returns the previous keyframe.
+     * @param defaultValue the fallback when no frame is available
+     * @return the frame, or {@code defaultValue} if unavailable
      */
-    @NotNull
-    public T beforeKeyframe(@NotNull T defaultValue) {
+    public T beforeKeyframe(T defaultValue) {
         var value = beforeKeyframe;
         return value != null ? value : defaultValue;
     }
 
     /**
-     * Gets after keyframe
-     * @param defaultValue default value
-     * @return after keyframe
+     * Returns the target keyframe.
+     * @param defaultValue the fallback when no frame is available
+     * @return the frame, or {@code defaultValue} if unavailable
      */
-    @NotNull
-    public T afterKeyframe(@NotNull T defaultValue) {
+    public T afterKeyframe(T defaultValue) {
         var value = afterKeyframe;
         return value != null ? value : defaultValue;
     }
@@ -118,8 +115,8 @@ public final class AnimationStateHandler<T extends Timed> {
      * @return whether the active keyframe changed
      * @throws NullPointerException if the callback is null and no animators are registered
      */
-    public boolean tick(@NotNull Runnable ifEmpty) {
-        delay--;
+    public boolean tick(Runnable ifEmpty) {
+        delayTicks--;
         if (animators.isEmpty()) {
             ifEmpty.run();
             return false;
@@ -132,8 +129,8 @@ public final class AnimationStateHandler<T extends Timed> {
      * @return progress
      */
     public float progress() {
-        var frame = frame();
-        return frame == 0 ? 0 : Math.clamp((float) delay / frame, 0F, 1F);
+        var durationTicks = frameTicks();
+        return durationTicks == 0 ? 0 : Math.clamp((float) delayTicks / durationTicks, 0F, 1F);
     }
 
     private boolean shouldUpdateAnimation() {
@@ -146,14 +143,15 @@ public final class AnimationStateHandler<T extends Timed> {
             while (iterator.hasNext()) {
                 var next = iterator.next();
                 if (!next.getAsBoolean()) continue;
-                if (currentIterator == null) {
+                var current = currentIterator;
+                if (current == null) {
                     if (updateKeyframe(iterator, next)) {
                         currentIterator = next;
                         return setAfterKeyframe(next.next());
                     }
-                } else if (currentIterator != next) {
+                } else if (current != next) {
                     if (updateKeyframe(iterator, next)) {
-                        currentIterator.clear();
+                        current.clear();
                         currentIterator = next;
                         return setAfterKeyframe(next.next());
                     }
@@ -169,7 +167,7 @@ public final class AnimationStateHandler<T extends Timed> {
         return setAfterKeyframe(null);
     }
 
-    private boolean updateKeyframe(@NotNull Iterator<TreeIterator> iterator, @NotNull TreeIterator next) {
+    private boolean updateKeyframe(Iterator<TreeIterator> iterator, TreeIterator next) {
         if (!next.hasNext()) {
             next.removeTask.run();
             iterator.remove();
@@ -185,7 +183,7 @@ public final class AnimationStateHandler<T extends Timed> {
             beforeKeyframe = afterKeyframe,
             afterKeyframe = next
         );
-        delay = Math.round(frame());
+        delayTicks = frameTicks();
         return true;
     }
 
@@ -196,7 +194,7 @@ public final class AnimationStateHandler<T extends Timed> {
      * @param modifier modifier
      * @param removeTask remove task
      */
-    public void addAnimation(@NotNull String name, @NotNull AnimationIterator<T> iterator, @NotNull AnimationModifier modifier, @NotNull Runnable removeTask) {
+    public void addAnimation(String name, AnimationIterator<T> iterator, AnimationModifier modifier, Runnable removeTask) {
         synchronized (animators) {
             animators.put(name, new TreeIterator(name, iterator, modifier, removeTask), modifier.priority());
             forceUpdate = true;
@@ -209,7 +207,7 @@ public final class AnimationStateHandler<T extends Timed> {
      * @param iterator iterator
      * @param modifier modifier
      */
-    public void replaceAnimation(@NotNull String name, @NotNull AnimationIterator<T> iterator, @NotNull AnimationModifier modifier) {
+    public void replaceAnimation(String name, AnimationIterator<T> iterator, AnimationModifier modifier) {
         synchronized (animators) {
             animators.replace(name, v -> new TreeIterator(name, iterator, v.modifier.toBuilder()
                 .mergeNotDefault(modifier)
@@ -223,7 +221,7 @@ public final class AnimationStateHandler<T extends Timed> {
      * @param name name
      * @return success
      */
-    public boolean stopAnimation(@NotNull String name) {
+    public boolean stopAnimation(String name) {
         synchronized (animators) {
             if (animators.remove(name) != null) {
                 forceUpdate = true;
@@ -234,15 +232,17 @@ public final class AnimationStateHandler<T extends Timed> {
     }
 
     /**
-     * Returns the active keyframe duration in Minecraft ticks. One tick is 50 ms.
+     * Returns the whole tick duration used for the countdown and display interpolation.
      * <pre>{@code
-     * float durationTicks = state.frame();
+     * int duration = state.frameTicks();
      * }</pre>
      *
-     * @return the duration in ticks, or zero when no keyframe is active
+     * @return the scheduled duration in ticks, or zero if inactive
+     * @since 3.9.0
      */
-    public float frame() {
-        return afterKeyframe != null ? MathUtil.MINECRAFT_TICKS_PER_SECOND * (currentIterator.time + MathUtil.FRAME_EPSILON) : 0F;
+    public int frameTicks() {
+        var current = currentIterator;
+        return current != null && afterKeyframe != null ? current.frameTicks : 0;
     }
 
     private class TreeIterator implements BooleanSupplier {
@@ -256,7 +256,7 @@ public final class AnimationStateHandler<T extends Timed> {
         private boolean started = false;
         private boolean ended = false;
 
-        private float time = 0;
+        private int frameTicks;
 
         public TreeIterator(String name, AnimationIterator<T> iterator, AnimationModifier modifier, Runnable removeTask) {
             animation = new RunningAnimation(name, iterator.type());
@@ -264,7 +264,7 @@ public final class AnimationStateHandler<T extends Timed> {
             this.modifier = modifier;
             this.removeTask = removeTask;
 
-            previous = afterKeyframe != null ? afterKeyframe : initialValue;
+            previous = afterKeyframe(initialValue);
         }
 
         @Override
@@ -276,19 +276,22 @@ public final class AnimationStateHandler<T extends Timed> {
             return iterator.hasNext() || (modifier.end() > 0 && !ended);
         }
 
-        public @NotNull T next() {
+        public T next() {
             if (!started) {
                 started = true;
-                time = (float) modifier.start() / MathUtil.MINECRAFT_TICKS_PER_SECOND;
+                frameTicks = modifier.start();
                 return iterator.next();
             }
             if (!iterator.hasNext()) {
                 ended = true;
-                time = (float) modifier.end() / MathUtil.MINECRAFT_TICKS_PER_SECOND;
+                frameTicks = modifier.end();
                 return previous;
             }
             var nxt = iterator.next();
-            time = nxt.time() / modifier.speedValue();
+            var intervalTicks = nxt.tick();
+            var speed = modifier.speedValue();
+            // Round each interval independently. The iterator still advances at most once per tick.
+            frameTicks = speed == 1F ? intervalTicks : Math.round(intervalTicks / speed);
             return nxt;
         }
 

@@ -7,7 +7,8 @@
 
 package kr.toxicity.model.api.tracker;
 
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.keyframe.KeyframeRuntimeContext;
 import kr.toxicity.model.api.data.renderer.RenderPipeline;
@@ -15,13 +16,9 @@ import kr.toxicity.model.api.manager.PlayerManager;
 import kr.toxicity.model.api.nms.AnimationBundler;
 import kr.toxicity.model.api.nms.PlayerChannelHandler;
 import lombok.RequiredArgsConstructor;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -43,11 +40,15 @@ import java.util.function.Consumer;
 final class TrackerAnimationTicker {
 
     private final RenderPipeline pipeline;
+    private final Cache<PlayerChannelHandler, PlayerState> playerState = Caffeine.newBuilder().weakKeys().build();
+    private final Set<PlayerChannelHandler> viewedPlayers = new HashSet<>();
     private final KeyframeRuntimeContext context;
 
-    private final List<PlayerChannelHandler> viewedPlayers = new ObjectArrayList<>();
     private final Map<UUID, PerPlayerCache> perPlayerAnimationCache = new ConcurrentHashMap<>();
     private AnimationBundler animationBundler;
+
+    private boolean pendingAnimation;
+    private final Map<UUID, PerPlayerCache> pendingPlayerAnimation = new HashMap<>();
 
     /**
      * Constructs a new animation ticker.
@@ -56,22 +57,84 @@ final class TrackerAnimationTicker {
      * @param context the keyframe runtime context
      * @since 3.7.0
      */
-    TrackerAnimationTicker(@NotNull RenderPipeline pipeline, @NotNull KeyframeRuntimeContext context) {
+    TrackerAnimationTicker(
+        RenderPipeline pipeline,
+        KeyframeRuntimeContext context
+    ) {
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
         this.context = context;
         this.animationBundler = pipeline.createAnimationBundler();
     }
 
-    /**
-     * Advances animation playback in the render pipeline and dispatches animation packets to viewers.
-     *
-     * @since 3.7.0
-     */
     void tick() {
-        if (!pipeline.tick()) return;
-        recalculateViewedPlayers();
-        if (viewedPlayers.isEmpty()) return;
-        sendAnimation();
+        animationTick();
+        if (recalculateViewedPlayers()) send();
+    }
+
+    private void animationTick() {
+        pendingAnimation = pipeline.tick();
+        pendingPlayerAnimation.clear();
+
+        if (perPlayerAnimationCache.isEmpty()) return;
+        for (PerPlayerCache value : perPlayerAnimationCache.values()) {
+            if (value.tick()) pendingPlayerAnimation.put(value.uuid, value);
+        }
+    }
+
+    private boolean recalculateViewedPlayers() {
+        var viewFilter = pipeline.viewFilter();
+        viewedPlayers.clear();
+        pipeline.forEachAllPlayer(channel -> {
+            var state = playerState.get(channel, _ -> new PlayerState());
+            var before = state.isSeeing;
+            var after = state.isSeeing = viewFilter.test(channel);
+            if (after) {
+                viewedPlayers.add(channel);
+                if (!before) forceUpdateToIfNeeded(channel);
+            }
+        });
+        return !viewedPlayers.isEmpty();
+    }
+
+    void send() {
+        sendGlobalAnimation();
+        sendPerPlayerAnimation();
+    }
+
+    void forceUpdateToIfNeeded(PlayerChannelHandler channel) {
+        if (hasPendingAnimation(channel.uuid())) return;
+        forceUpdateTo(channel);
+    }
+
+    void forceUpdateTo(PlayerChannelHandler channel) {
+        var uuid = channel.uuid();
+        forceUpdateTo(perPlayerAnimationCache.containsKey(uuid) ? uuid : null, channel);
+    }
+
+    private void forceUpdateTo(@Nullable UUID uuid, PlayerChannelHandler channel) {
+        var bundler = pipeline.createBundler();
+        pipeline.forEach(bone -> bone.forceTransformation(uuid, bundler));
+        bundler.send(channel);
+    }
+
+    private void sendGlobalAnimation() {
+        if (!pendingAnimation) return;
+        pipeline.send(context, animationBundler);
+        if (animationBundler.isNotEmpty()) {
+            viewedPlayers.forEach(channel -> {
+                if (!perPlayerAnimationCache.containsKey(channel.uuid())) animationBundler.send(channel);
+            });
+            animationBundler = pipeline.createAnimationBundler();
+        }
+    }
+
+    private void sendPerPlayerAnimation() {
+        if (pendingPlayerAnimation.isEmpty()) return;
+        pendingPlayerAnimation.values().forEach(PerPlayerCache::send);
+    }
+
+    boolean hasPendingAnimation(UUID uuid) {
+        return perPlayerAnimationCache.containsKey(uuid) ? pendingPlayerAnimation.containsKey(uuid) : pendingAnimation;
     }
 
     /**
@@ -84,7 +147,7 @@ final class TrackerAnimationTicker {
      * @param startConsumer the callback invoked when the per-player animation starts
      * @since 3.7.0
      */
-    void countAdd(@NotNull UUID uuid, @NotNull Consumer<PlayerChannelHandler> startConsumer) {
+    void countAdd(UUID uuid, Consumer<PlayerChannelHandler> startConsumer) {
         perPlayerAnimationCache
             .computeIfAbsent(uuid, PerPlayerCache::new)
             .add(startConsumer);
@@ -101,26 +164,13 @@ final class TrackerAnimationTicker {
      * @param endConsumer the callback invoked when the per-player animation ends
      * @since 3.7.0
      */
-    void countRemove(@NotNull UUID uuid, @NotNull Consumer<PlayerChannelHandler> endConsumer) {
+    void countRemove(UUID uuid, Consumer<PlayerChannelHandler> endConsumer) {
         var get = perPlayerAnimationCache.get(uuid);
         if (get != null) get.remove(endConsumer);
     }
 
-    private void recalculateViewedPlayers() {
-        viewedPlayers.clear();
-        pipeline.forEachViewedPlayer(channel -> {
-            if (!perPlayerAnimationCache.containsKey(channel.uuid())) viewedPlayers.add(channel);
-        });
-    }
-
-    private void sendAnimation() {
-        pipeline.send(context, animationBundler);
-        if (animationBundler.isNotEmpty()) {
-            viewedPlayers.forEach(animationBundler::send);
-            animationBundler = pipeline.createAnimationBundler();
-        }
-        if (perPlayerAnimationCache.isEmpty()) return;
-        perPlayerAnimationCache.values().forEach(PerPlayerCache::send);
+    private static final class PlayerState {
+        boolean isSeeing;
     }
 
     @RequiredArgsConstructor
@@ -129,23 +179,29 @@ final class TrackerAnimationTicker {
         private final AtomicInteger counter = new AtomicInteger();
         private AnimationBundler bundler = pipeline.createAnimationBundler();
 
-        private @NotNull Optional<PlayerChannelHandler> channel() {
+        private Optional<PlayerChannelHandler> channel() {
             return Optional.ofNullable(pipeline.channel(uuid));
         }
 
-        public void add(@NotNull Consumer<PlayerChannelHandler> consumer) {
+        public void add(Consumer<PlayerChannelHandler> consumer) {
             if (counter.getAndIncrement() == 0) {
                 channel().ifPresent(consumer);
             }
         }
 
-        public void remove(@NotNull Consumer<PlayerChannelHandler> consumer) {
+        private boolean tick() {
+            if (isOffline()) {
+                discard();
+                return false;
+            }
+            return pipeline.tick(uuid);
+        }
+
+        public void remove(Consumer<PlayerChannelHandler> consumer) {
             if (counter.decrementAndGet() == 0) {
                 perPlayerAnimationCache.remove(uuid);
                 channel().ifPresent(channel -> {
-                    var bundler = pipeline.createBundler();
-                    pipeline.forEach(bone -> bone.forceTransformation(bundler));
-                    bundler.send(channel);
+                    forceUpdateToIfNeeded(channel);
                     consumer.accept(channel);
                 });
             }
@@ -161,11 +217,8 @@ final class TrackerAnimationTicker {
         }
 
         private void send() {
-            if (isOffline()) {
-                discard();
-                return;
-            }
-            if (pipeline.tick(context, uuid, bundler) && bundler.isNotEmpty()) {
+            pipeline.send(context, uuid, bundler);
+            if (bundler.isNotEmpty()) {
                 channel().ifPresent(bundler::send);
                 bundler = pipeline.createAnimationBundler();
             }

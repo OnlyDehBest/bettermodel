@@ -11,7 +11,8 @@ import it.unimi.dsi.fastutil.floats.FloatComparator;
 import it.unimi.dsi.fastutil.floats.FloatSet;
 import kr.toxicity.model.api.data.Float3;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Contract;
+import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
@@ -30,7 +31,7 @@ public final class MathUtil {
      * No initializer
      */
     private MathUtil() {
-        throw new RuntimeException();
+        throw new IllegalStateException("Utility class");
     }
 
     /**
@@ -89,7 +90,7 @@ public final class MathUtil {
     public static final float VECTOR_COMPARISON_EPSILON_SQ = 1E-8F;
 
     /**
-     * Quaternion comparison epsilon value
+     * Tolerance for the absolute dot product of unit quaternions.
      */
     public static final float QUATERNION_COMPARISON_EPSILON = 1E-5F;
 
@@ -114,6 +115,7 @@ public final class MathUtil {
      * @param b b
      * @return similar or not
      */
+    @Contract(pure = true)
     public static boolean isSimilar(float a, float b) {
         return isSimilar(a, b, FLOAT_COMPARISON_EPSILON);
     }
@@ -125,6 +127,7 @@ public final class MathUtil {
      * @param epsilon epsilon
      * @return similar or not
      */
+    @Contract(pure = true)
     public static boolean isSimilar(float a, float b, float epsilon) {
         return abs(a - b) < epsilon;
     }
@@ -135,7 +138,7 @@ public final class MathUtil {
      * @param b b
      * @return similar or not
      */
-    public static boolean isSimilar(@NotNull Vector3fc a, @NotNull Vector3fc b) {
+    public static boolean isSimilar(Vector3fc a, Vector3fc b) {
         return isSimilar(a, b, VECTOR_COMPARISON_EPSILON_SQ);
     }
 
@@ -143,10 +146,10 @@ public final class MathUtil {
      * Checks two vectors are similar.
      * @param a a
      * @param b b
-     * @param epsilon epsilon
+     * @param epsilon squared distance tolerance
      * @return similar or not
      */
-    public static boolean isSimilar(@NotNull Vector3fc a, @NotNull Vector3fc b, float epsilon) {
+    public static boolean isSimilar(Vector3fc a, Vector3fc b, float epsilon) {
         return a.distanceSquared(b) < epsilon;
     }
 
@@ -156,7 +159,8 @@ public final class MathUtil {
      * @param b b
      * @return similar or not
      */
-    public static boolean isSimilar(@NotNull Quaternionf a, @NotNull Quaternionf b) {
+    @Contract(pure = true)
+    public static boolean isSimilar(Quaternionf a, Quaternionf b) {
         return isSimilar(a, b, QUATERNION_COMPARISON_EPSILON);
     }
 
@@ -164,11 +168,61 @@ public final class MathUtil {
      * Checks two quaternion are similar.
      * @param a a
      * @param b b
-     * @param epsilon epsilon
+     * @param epsilon absolute dot product tolerance
      * @return similar or not
      */
-    public static boolean isSimilar(@NotNull Quaternionf a, @NotNull Quaternionf b, float epsilon) {
-        return abs(fma(a.x, b.x, fma(a.y, b.y, fma(a.z, b.z, a.w * b.w)))) > 1.0F - epsilon;
+    @Contract(pure = true)
+    public static boolean isSimilar(Quaternionf a, Quaternionf b, float epsilon) {
+        return abs(dot(a, b)) > 1 - epsilon;
+    }
+
+    /**
+     * Computes the quaternion dot product without relying on JOML's dot method.
+     * <pre>{@code
+     * var product = MathUtil.dot(a, b);
+     * }</pre>
+     *
+     * @param a first quaternion
+     * @param b second quaternion
+     * @return the signed dot product
+     * @since 3.9.0
+     */
+    @Contract(pure = true)
+    public static double dot(Quaternionf a, Quaternionf b) {
+        return fma(a.x, b.x, fma(a.y, b.y, fma(a.z, b.z, a.w * b.w)));
+    }
+
+    /**
+     * Compares unit rotations at tolerances smaller than float precision near one.
+     * <pre>{@code
+     * var similar = MathUtil.isSimilar(a, b, 1 - Math.cos(Math.toRadians(0.001) / 2));
+     * }</pre>
+     *
+     * @param a first unit quaternion
+     * @param b second unit quaternion
+     * @param epsilon absolute dot product tolerance
+     * @return whether the rotations match, including opposite quaternion signs
+     * @since 3.9.0
+     */
+    @Contract(pure = true)
+    public static boolean isSimilar(Quaterniond a, Quaterniond b, double epsilon) {
+        return abs(dot(a, b)) > 1 - epsilon;
+    }
+
+    /**
+     * Computes the quaternion dot product without relying on JOML's dot method.
+     * <pre>{@code
+     * var product = MathUtil.dot(a, b);
+     * }</pre>
+     *
+     * @param a first quaternion
+     * @param b second quaternion
+     * @return the signed dot product
+     * @since 3.9.0
+     */
+    @Contract(pure = true)
+    public static double dot(Quaterniond a, Quaterniond b) {
+        return fma(a.x, b.x, fma(a.y, b.y, fma(a.z, b.z, a.w * b.w)));
     }
 
     /**
@@ -176,6 +230,7 @@ public final class MathUtil {
      * @param value value
      * @return hashcode
      */
+    @Contract(pure = true)
     public static int similarHashCode(float value) {
         return (int) (value / FLOAT_COMPARISON_EPSILON);
     }
@@ -185,7 +240,8 @@ public final class MathUtil {
      * @param rotation rotation
      * @return is valid
      */
-    public static boolean checkValidDegree(@NotNull Float3 rotation) {
+    @Contract(pure = true)
+    public static boolean checkValidDegree(Float3 rotation) {
         var i = 0;
         if (rotation.x() != 0F) i++;
         if (rotation.y() != 0F) i++;
@@ -198,6 +254,7 @@ public final class MathUtil {
      * @param rotation rotation
      * @return is valid
      */
+    @Contract(pure = true)
     public static boolean checkValidDegree(float rotation) {
         return VALID_ROTATION_DEGREES.contains(rotation);
     }
@@ -207,7 +264,7 @@ public final class MathUtil {
      * @param rotation rotation
      * @return identifier
      */
-    public static @NotNull Float3 identifier(@NotNull Float3 rotation) {
+    public static Float3 identifier(Float3 rotation) {
         if (checkValidDegree(rotation)) return Float3.ZERO;
         return rotation;
     }
@@ -217,7 +274,7 @@ public final class MathUtil {
      * @param vector vector
      * @return rotation
      */
-    public static @NotNull Quaternionf toQuaternion(@NotNull Vector3f vector) {
+    public static Quaternionf toQuaternion(Vector3f vector) {
         return toQuaternion(vector, new Quaternionf());
     }
 
@@ -227,7 +284,7 @@ public final class MathUtil {
      * @param dest destination quaternion
      * @return rotation
      */
-    public static @NotNull Quaternionf toQuaternion(@NotNull Vector3f vector, @NotNull Quaternionf dest) {
+    public static Quaternionf toQuaternion(Vector3f vector, Quaternionf dest) {
         return dest.rotationZYX(
             vector.z * DEGREES_TO_RADIANS,
             vector.y * DEGREES_TO_RADIANS,
@@ -244,7 +301,7 @@ public final class MathUtil {
      * @param vec the input angles, overwritten with the converted angles
      * @return {@code vec} with the converted angles
      */
-    public static @NotNull Vector3f toXYZEuler(@NotNull Vector3f vec) {
+    public static Vector3f toXYZEuler(Vector3f vec) {
         var degrees = toMinecraftDegree(toQuaternion(vec));
         return vec.set(degrees.x(), degrees.y(), degrees.z());
     }
@@ -259,7 +316,7 @@ public final class MathUtil {
      * @return the XYZ Euler angles in degrees
      * @since 3.7.0
      */
-    public static @NotNull Float3 toMinecraftDegree(@NotNull Quaternionfc rotation) {
+    public static Float3 toMinecraftDegree(Quaternionfc rotation) {
         double qx = rotation.x(), qy = rotation.y(), qz = rotation.z(), qw = rotation.w();
         var xx = qx * qx;
         var yy = qy * qy;
@@ -290,7 +347,7 @@ public final class MathUtil {
      * @param c c vector
      * @return added a
      */
-    public static @NotNull Vector3f fma(@NotNull Vector3f a, @NotNull Vector3f b, @NotNull Vector3f c) {
+    public static Vector3f fma(Vector3f a, Vector3f b, Vector3f c) {
         a.x = fma(a.x, b.x, c.x);
         a.y = fma(a.y, b.y, c.y);
         a.z = fma(a.z, b.z, c.z);
@@ -304,7 +361,7 @@ public final class MathUtil {
      * @param c c vector
      * @return added a
      */
-    public static @NotNull Vector3f fma(@NotNull Vector3f a, float b, @NotNull Vector3f c) {
+    public static Vector3f fma(Vector3f a, float b, Vector3f c) {
         a.x = fma(a.x, b, c.x);
         a.y = fma(a.y, b, c.y);
         a.z = fma(a.z, b, c.z);
@@ -318,6 +375,7 @@ public final class MathUtil {
      * @param c c
      * @return a * b + c
      */
+    @Contract(pure = true)
     public static float fma(float a, float b, float c) {
         return org.joml.Math.fma(a, b, c);
     }
@@ -329,6 +387,7 @@ public final class MathUtil {
      * @param c c
      * @return a * b + c
      */
+    @Contract(pure = true)
     public static double fma(double a, double b, double c) {
         return org.joml.Math.fma(a, b, c);
     }
@@ -338,7 +397,7 @@ public final class MathUtil {
      * @param vector3f vector
      * @return is not zero
      */
-    public static boolean isNotZero(@NotNull Vector3f vector3f) {
+    public static boolean isNotZero(Vector3f vector3f) {
         return !isZero(vector3f);
     }
 
@@ -347,7 +406,7 @@ public final class MathUtil {
      * @param vector vector
      * @return is zero
      */
-    public static boolean isZero(@NotNull Vector3f vector) {
+    public static boolean isZero(Vector3f vector) {
         return isSimilar(vector, ZERO_VECTOR);
     }
 
@@ -357,6 +416,7 @@ public final class MathUtil {
      * @param value source float
      * @return half-float bit pattern stored in a short
      */
+    @Contract(pure = true)
     public static short floatToHalf(float value) {
         int bits = Float.floatToIntBits(value);
 

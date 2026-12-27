@@ -8,6 +8,7 @@
 package kr.toxicity.model.util
 
 import it.unimi.dsi.fastutil.objects.*
+import kr.toxicity.model.api.exception.BetterModelInitializationException
 import kr.toxicity.model.api.util.CollectionUtil
 import java.util.*
 import java.util.concurrent.CompletableFuture
@@ -20,6 +21,7 @@ fun <K, V> addressingMapOf() = CollectionUtil.newAddressingMap<K, V>()
 fun <K, V> sequencedAddressingMapOf() = CollectionUtil.newSequencedAddressingMap<K, V>()
 fun <K, V> addressingMapOf(capacity: Int) = CollectionUtil.newAddressingMap<K, V>(capacity)
 fun <K, V> sequencedAddressingMapOf(capacity: Int) = CollectionUtil.newSequencedAddressingMap<K, V>(capacity)
+fun <E> addressingSetOf() = CollectionUtil.newAddressingSet<E>()
 
 fun <K, V> emptySequencedMap(): SequencedMap<K, V> = Collections.emptyNavigableMap()
 
@@ -45,7 +47,7 @@ fun <T> Stream<T>.toMutableSet(): MutableSet<T> = collect(Collectors.toSet())
 fun parallelIOThreadPool() = try {
     ParallelIOThreadPool()
 } catch (error: OutOfMemoryError) {
-    throw RuntimeException("You have to set your Linux max thread limit!", error)
+    throw BetterModelInitializationException("Unable to create the BetterModel I/O thread pool. Check memory and thread limits.", error)
 }
 
 class ParallelIOThreadPool : AutoCloseable {
@@ -63,6 +65,19 @@ class ParallelIOThreadPool : AutoCloseable {
 
     override fun close() {
         pool.close()
+    }
+
+    internal fun forEachIndex(size: Int, block: (Int) -> Unit) {
+        val next = AtomicInteger()
+        CompletableFuture.allOf(*Array(minOf(available, size)) {
+            CompletableFuture.runAsync({
+                while (true) {
+                    val index = next.getAndIncrement()
+                    if (index >= size) break
+                    block(index)
+                }
+            }, pool)
+        }).join()
     }
 
     fun <T> forEachParallel(list: List<T>, sizeAssume: (T) -> Long, block: (T) -> Unit) {

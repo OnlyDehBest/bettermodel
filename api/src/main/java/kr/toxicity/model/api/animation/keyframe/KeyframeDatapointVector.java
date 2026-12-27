@@ -7,8 +7,6 @@
 
 package kr.toxicity.model.api.animation.keyframe;
 
-import org.jetbrains.annotations.NotNull;
-
 /**
  * Three uncompiled scalar datapoints representing one animation vector.
  * <pre>{@code
@@ -22,9 +20,9 @@ import org.jetbrains.annotations.NotNull;
  * @since 3.7.0
  */
 public record KeyframeDatapointVector(
-    @NotNull KeyframeDatapoint x,
-    @NotNull KeyframeDatapoint y,
-    @NotNull KeyframeDatapoint z
+    KeyframeDatapoint x,
+    KeyframeDatapoint y,
+    KeyframeDatapoint z
 ) {
 
     /**
@@ -46,7 +44,7 @@ public record KeyframeDatapointVector(
      * @return the datapoint vector
      * @since 3.7.0
      */
-    public static @NotNull KeyframeDatapointVector of(@NotNull KeyframeDatapoint x, @NotNull KeyframeDatapoint y, @NotNull KeyframeDatapoint z) {
+    public static KeyframeDatapointVector of(KeyframeDatapoint x, KeyframeDatapoint y, KeyframeDatapoint z) {
         return new KeyframeDatapointVector(x, y, z);
     }
 
@@ -61,7 +59,7 @@ public record KeyframeDatapointVector(
      * @throws RuntimeException if the evaluator fails during compilation
      * @since 3.7.0
      */
-    public @NotNull KeyframeVector compile(@NotNull KeyframeCompileContext context) {
+    public KeyframeVector compile(KeyframeCompileContext context) {
         return KeyframeVector.of(
             x.compile(context),
             y.compile(context),
@@ -69,8 +67,21 @@ public record KeyframeDatapointVector(
         );
     }
 
+    /**
+     * Checks whether all three components are numeric constants.
+     * <pre>{@code
+     * boolean constant = KeyframeDatapointVector.ZERO.isConstant(); // true
+     * }</pre>
+     *
+     * @return {@code true} if every component returns {@code true} from {@link KeyframeDatapoint#isConstant()}
+     * @since 3.9.0
+     */
+    public boolean isConstant() {
+        return x.isConstant() && y.isConstant() && z.isConstant();
+    }
+
     @Override
-    public @NotNull String toString() {
+    public String toString() {
         return x + ", " + y + ", " + z;
     }
 }

@@ -27,7 +27,6 @@ import kr.toxicity.model.api.util.FunctionUtil;
 import kr.toxicity.model.api.util.MathUtil;
 import kr.toxicity.model.api.util.function.BonePredicate;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
@@ -96,10 +95,10 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @since 1.15.2
      */
     @ApiStatus.Internal
-    public EntityTracker(@NotNull EntityTrackerRegistry registry, @NotNull RenderPipeline pipeline, @NotNull TrackerModifier modifier, @NotNull Consumer<EntityTracker> preUpdateConsumer) {
+    public EntityTracker(EntityTrackerRegistry registry, RenderPipeline pipeline, TrackerModifier modifier, Consumer<EntityTracker> preUpdateConsumer) {
         super(pipeline, modifier, registry.keyframeContext);
         this.registry = registry;
-        this.location = registry.entity().location();
+        this.location = registry.property().location();
         bodyRotator = new EntityBodyRotator(registry);
 
         var entity = registry.entity();
@@ -109,7 +108,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
             .ifPresent(bone -> {
                 var box = bone.getGroup().getHitBox();
                 if (box == null) return;
-                var shadow = BetterModel.nms().create(entity.location(), d -> {
+                var shadow = BetterModel.nms().create(location(), d -> {
                     if (entity instanceof BasePlayer) d.moveDuration(1);
                 });
                 var baseScale = (float) (box.x() + box.z()) / 4F;
@@ -169,7 +168,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
     }
 
     @Override
-    public @NotNull ModelRotation rotation() {
+    public ModelRotation rotation() {
         return sourceEntity().dead() ? pipeline.getRotation() : super.rotation();
     }
 
@@ -189,7 +188,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
     }
 
     private void updateLocation() {
-        var loc = sourceEntity().location();
+        var loc = registry.property().location();
         if (this.location.distanceSquared(loc) < MathUtil.VECTOR_COMPARISON_EPSILON_SQ) return;
         this.location = loc;
         pipeline.forEach(bone -> bone.applyAtDisplay(BonePredicate.TRUE, display -> display.syncPosition(loc)));
@@ -201,7 +200,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the registry
      * @since 1.15.2
      */
-    public @NotNull EntityTrackerRegistry registry() {
+    public EntityTrackerRegistry registry() {
         return registry;
     }
 
@@ -213,7 +212,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return true if any hitboxes were created
      * @since 1.15.2
      */
-    public boolean createHitBox(@Nullable HitBoxListener listener, @NotNull BonePredicate predicate) {
+    public boolean createHitBox(@Nullable HitBoxListener listener, BonePredicate predicate) {
         return createHitBox(registry.entity(), listener, predicate);
     }
 
@@ -225,7 +224,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the hitbox, or null if not found/created
      * @since 1.15.2
      */
-    public @Nullable HitBox hitbox(@Nullable HitBoxListener listener, @NotNull Predicate<RenderedBone> predicate) {
+    public @Nullable HitBox hitbox(@Nullable HitBoxListener listener, Predicate<RenderedBone> predicate) {
         return hitbox(registry.entity(), listener, predicate);
     }
 
@@ -270,7 +269,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
     }
 
     @Override
-    public @NotNull PlatformLocation location() {
+    public PlatformLocation location() {
         return location;
     }
 
@@ -280,7 +279,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the source entity
      * @since 1.15.2
      */
-    public @NotNull BaseEntity sourceEntity() {
+    public BaseEntity sourceEntity() {
         return registry.entity();
     }
 
@@ -311,7 +310,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return true if the player was added
      * @since 1.15.2
      */
-    public boolean markPlayerForSpawn(@NotNull PlatformPlayer player) {
+    public boolean markPlayerForSpawn(PlatformPlayer player) {
         return markForSpawn.add(player.uuid());
     }
 
@@ -322,7 +321,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return true if any players were added
      * @since 1.15.2
      */
-    public boolean markPlayerForSpawn(@NotNull Set<UUID> uuids) {
+    public boolean markPlayerForSpawn(Set<UUID> uuids) {
         return markForSpawn.addAll(uuids);
     }
 
@@ -333,7 +332,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return true if the player was removed
      * @since 1.15.2
      */
-    public boolean unmarkPlayerForSpawn(@NotNull PlatformPlayer player) {
+    public boolean unmarkPlayerForSpawn(PlatformPlayer player) {
         return markForSpawn.remove(player.uuid());
     }
 
@@ -343,7 +342,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the tracker data
      * @since 1.15.2
      */
-    public @NotNull TrackerData asTrackerData() {
+    public TrackerData asTrackerData() {
         return new TrackerData(
             name(),
             scaler,
@@ -361,7 +360,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the body rotator
      * @since 1.15.2
      */
-    public @NotNull EntityBodyRotator bodyRotator() {
+    public EntityBodyRotator bodyRotator() {
         return bodyRotator;
     }
 
@@ -372,7 +371,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return true if allowed
      * @since 1.15.2
      */
-    public boolean canBeSpawnedAt(@NotNull PlatformPlayer player) {
+    public boolean canBeSpawnedAt(PlatformPlayer player) {
         return spawnCondition.get().test(player);
     }
 
@@ -382,7 +381,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @return the hide option
      * @since 1.15.2
      */
-    public @NotNull EntityHideOption hideOption() {
+    public EntityHideOption hideOption() {
         return hideOption;
     }
 
@@ -392,7 +391,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @param hideOption the new hide option
      * @since 1.15.2
      */
-    public void hideOption(@NotNull EntityHideOption hideOption) {
+    public void hideOption(EntityHideOption hideOption) {
         this.hideOption = Objects.requireNonNull(hideOption);
     }
 
@@ -421,7 +420,7 @@ public sealed class EntityTracker extends Tracker permits PlayerTracker {
      * @throws NullPointerException if condition is null
      * @since 3.5.0
      */
-    public void spawnCondition(@NotNull Predicate<PlatformPlayer> condition) {
+    public void spawnCondition(Predicate<PlatformPlayer> condition) {
         Objects.requireNonNull(condition);
         this.spawnCondition.updateAndGet(current -> current.and(condition));
     }

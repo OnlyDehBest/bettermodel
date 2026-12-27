@@ -24,7 +24,6 @@ import kr.toxicity.model.api.util.function.BonePredicate;
 import kr.toxicity.model.api.util.function.FloatSupplier;
 import lombok.Getter;
 import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.joml.Quaternionf;
@@ -68,7 +67,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
     private final BoneEventDispatcher eventDispatcher = new BoneEventDispatcher();
     private final BoneIKSolver ikSolver;
 
-    private Predicate<PlatformPlayer> viewFilter = _ -> true;
+    private Predicate<PlayerChannelHandler> viewFilter = _ -> true;
     private Predicate<PlatformPlayer> hideFilter = p -> hidePlayerSet.contains(p.uuid());
 
     private Consumer<PacketBundler> spawnPacketHandler = _ -> {};
@@ -93,9 +92,9 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     public RenderPipeline(
-        @NotNull ModelRenderer parent,
-        @NotNull RenderSource<?> source,
-        @NotNull RenderedBone[] bones
+        ModelRenderer parent,
+        RenderSource<?> source,
+        RenderedBone[] bones
     ) {
         this.parent = parent;
         this.source = source;
@@ -122,7 +121,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return a new packet bundler
      * @since 1.15.2
      */
-    public @NotNull PacketBundler createBundler() {
+    public PacketBundler createBundler() {
         return BetterModel.nms().createBundler(displayAmount + 1);
     }
 
@@ -141,7 +140,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code uuid} is null
      * @since 1.15.2
      */
-    public @Nullable PlayerChannelHandler channel(@NotNull UUID uuid) {
+    public @Nullable PlayerChannelHandler channel(UUID uuid) {
         var get = playerMap.get(uuid);
         return get != null ? get.handler : null;
     }
@@ -156,7 +155,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return a new animation packet bundler
      * @since 2.2.1
      */
-    public @NotNull AnimationBundler createAnimationBundler() {
+    public AnimationBundler createAnimationBundler() {
         var nms = BetterModel.nms();
         return new AnimationBundler(
             createBundler(),
@@ -177,8 +176,21 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 3.6.0
      */
     @Override
-    public @NotNull BoneEventDispatcher eventDispatcher() {
+    public BoneEventDispatcher eventDispatcher() {
         return eventDispatcher;
+    }
+
+    /**
+     * Restricts visibility using the player associated with each channel.
+     * @deprecated Use {@link #addViewFilter(Predicate)} with a channel predicate.
+     * @throws NullPointerException if {@code filter} is null
+     * @param filter the predicate to filter players
+     * @since 1.15.2
+     */
+    @Deprecated(forRemoval = true)
+    public void viewFilter(Predicate<PlatformPlayer> filter) {
+        Objects.requireNonNull(filter);
+        addViewFilter(channel -> filter.test(channel.player()));
     }
 
     /**
@@ -188,15 +200,28 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * </p>
      *
      * <pre>{@code
-     * pipeline.viewFilter(player -> player.hasPermission("model.view"));
+     * pipeline.addViewFilter(channel -> allowedViewers.contains(channel.player().uuid()));
      * }</pre>
      *
      * @param filter the predicate to filter players
      * @throws NullPointerException if {@code filter} is null
+     * @see #viewFilter()
+     * @since 3.9.0
+     */
+    public void addViewFilter(Predicate<PlayerChannelHandler> filter) {
+        this.viewFilter = this.viewFilter.and(Objects.requireNonNull(filter));
+    }
+
+    /**
+     * Adds a condition that hides the model from matching players.
+     * @deprecated Use {@link #addHideFilter(Predicate)}.
+     * @param filter the predicate to hide players
+     * @throws NullPointerException if {@code filter} is null
      * @since 1.15.2
      */
-    public void viewFilter(@NotNull Predicate<PlatformPlayer> filter) {
-        this.viewFilter = this.viewFilter.and(Objects.requireNonNull(filter));
+    @Deprecated(forRemoval = true)
+    public void hideFilter(Predicate<PlatformPlayer> filter) {
+        addHideFilter(filter);
     }
 
     /**
@@ -206,14 +231,14 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * </p>
      *
      * <pre>{@code
-     * pipeline.hideFilter(player -> player.isVanished());
+     * pipeline.addHideFilter(player -> hiddenPlayers.contains(player.uuid()));
      * }</pre>
      *
      * @param filter the predicate to hide players
      * @throws NullPointerException if {@code filter} is null
-     * @since 1.15.2
+     * @since 3.9.0
      */
-    public void hideFilter(@NotNull Predicate<PlatformPlayer> filter) {
+    public void addHideFilter(Predicate<PlatformPlayer> filter) {
         this.hideFilter = this.hideFilter.or(Objects.requireNonNull(filter));
     }
 
@@ -233,7 +258,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code spawnPacketHandler} is null
      * @since 1.15.2
      */
-    public void spawnPacketHandler(@NotNull Consumer<PacketBundler> spawnPacketHandler) {
+    public void spawnPacketHandler(Consumer<PacketBundler> spawnPacketHandler) {
         this.spawnPacketHandler = this.spawnPacketHandler.andThen(Objects.requireNonNull(spawnPacketHandler));
     }
 
@@ -253,7 +278,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code despawnPacketHandler} is null
      * @since 1.15.2
      */
-    public void despawnPacketHandler(@NotNull Consumer<PacketBundler> despawnPacketHandler) {
+    public void despawnPacketHandler(Consumer<PacketBundler> despawnPacketHandler) {
         this.despawnPacketHandler = this.despawnPacketHandler.andThen(Objects.requireNonNull(despawnPacketHandler));
     }
 
@@ -273,7 +298,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code hidePacketHandler} is null
      * @since 1.15.2
      */
-    public void hidePacketHandler(@NotNull Consumer<PacketBundler> hidePacketHandler) {
+    public void hidePacketHandler(Consumer<PacketBundler> hidePacketHandler) {
         this.hidePacketHandler = this.hidePacketHandler.andThen(Objects.requireNonNull(hidePacketHandler));
     }
 
@@ -293,7 +318,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code showPacketHandler} is null
      * @since 1.15.2
      */
-    public void showPacketHandler(@NotNull Consumer<PacketBundler> showPacketHandler) {
+    public void showPacketHandler(Consumer<PacketBundler> showPacketHandler) {
         this.showPacketHandler = this.showPacketHandler.andThen(Objects.requireNonNull(showPacketHandler));
     }
 
@@ -311,7 +336,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code uuid} is null
      * @since 1.15.2
      */
-    public boolean isSpawned(@NotNull UUID uuid) {
+    public boolean isSpawned(UUID uuid) {
         return playerMap.containsKey(uuid);
     }
 
@@ -342,7 +367,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the model name
      * @since 1.15.2
      */
-    public @NotNull String name() {
+    public String name() {
         return parent.name();
     }
 
@@ -379,7 +404,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code rotation} or {@code bundler} is null
      * @since 1.15.2
      */
-    public boolean rotate(@NotNull ModelRotation rotation, @NotNull PacketBundler bundler) {
+    public boolean rotate(ModelRotation rotation, PacketBundler bundler) {
         if (rotation.equals(this.rotation)) return false;
         this.rotation = rotation;
         return matchTree(b -> b.rotate(rotation, bundler));
@@ -387,18 +412,27 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
 
 
     /**
-     * Advances the shared animation state of every bone.
+     * Advances each bone's shared animation state by one tick.
+     * Use {@link #send(KeyframeRuntimeContext, AnimationBundler)} to bundle any updates.
      *
      * @return whether any bone reported an animation update
+     * @see #tick(UUID)
      */
     public boolean tick() {
         return matchTree(RenderedBone::tick);
     }
 
     /**
-     * Solves inverse kinematics (IK) and bundles the current bone transformations into the given bundler.
+     * Solves inverse kinematics (IK) for the shared pose and appends pending bone
+     * transformations to the bundler. The caller chooses which viewers receive the packets.
      *
-     * <p>This is typically invoked immediately after {@link #tick()} reports an animation update.
+     * <pre>{@code
+     * if (pipeline.tick()) {
+     *     var bundler = pipeline.createAnimationBundler();
+     *     pipeline.send(context, bundler);
+     *     if (bundler.isNotEmpty()) sharedViewers.forEach(bundler::send);
+     * }
+     * }</pre>
      *
      * @param context the runtime context for evaluating keyframes and inverse kinematics
      * @param bundler the animation packet bundler to receive transformation data
@@ -406,40 +440,61 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @see #tick()
      * @since 3.7.0
      */
-    public void send(@NotNull KeyframeRuntimeContext context, @NotNull AnimationBundler bundler) {
+    public void send(KeyframeRuntimeContext context, AnimationBundler bundler) {
         Objects.requireNonNull(bundler);
         ikSolver.solve(context);
         sendTransformation(context, null, bundler);
     }
 
     /**
-     * Ticks the model for a specific player, updating per-player animations, solving IK, and bundling transformations.
+     * Advances existing animation overrides for one viewer by one tick.
+     * Bones without an override for this viewer are skipped. Advance their shared
+     * state separately with {@link #tick()}.
      *
      * <pre>{@code
-     * AnimationBundler bundler = pipeline.createAnimationBundler();
-     * if (pipeline.tick(context, playerUuid, bundler)) {
-     *     PlayerChannelHandler handler = pipeline.channel(playerUuid);
-     *     if (handler != null) bundler.send(handler);
+     * if (pipeline.tick(playerUuid)) {
+     *     pipeline.send(context, playerUuid, bundler);
+     * }
+     * }</pre>
+     *
+     * @param uuid the viewer's UUID
+     * @return whether any bone reported an update for this viewer
+     * @see #send(KeyframeRuntimeContext, UUID, AnimationBundler)
+     * @since 3.9.0
+     */
+    public boolean tick(UUID uuid) {
+        return matchTree(b -> b.tick(uuid));
+    }
+
+    /**
+     * Solves IK for one viewer and appends pending transformations to the bundler.
+     * Each bone uses its shared state when it has no override for this viewer.
+     * Call {@link AnimationBundler#send(PlayerChannelHandler)} to deliver the packets.
+     *
+     * <pre>{@code
+     * if (pipeline.tick(playerUuid)) {
+     *     var bundler = pipeline.createAnimationBundler();
+     *     pipeline.send(context, playerUuid, bundler);
+     *     var channel = pipeline.channel(playerUuid);
+     *     if (channel != null && bundler.isNotEmpty()) bundler.send(channel);
      * }
      * }</pre>
      *
      * @param context the runtime context for evaluating keyframes and inverse kinematics
-     * @param uuid the UUID of the player
-     * @param bundler the animation packet bundler to use
-     * @return {@code true} if any bone or animation updates occurred for the player, {@code false} otherwise
+     * @param uuid the viewer's UUID
+     * @param bundler receives the viewer's animation packets
      * @throws NullPointerException if {@code uuid} or {@code bundler} is null
-     * @since 1.15.2
+     * @see #tick(UUID)
+     * @since 3.9.0
      */
-    public boolean tick(@NotNull KeyframeRuntimeContext context, @NotNull UUID uuid, @NotNull AnimationBundler bundler) {
-        var match = matchTree(b -> b.tick(uuid));
-        if (match) {
-            ikSolver.solve(context, uuid);
-            sendTransformation(context, uuid, bundler);
-        }
-        return match;
+    public void send(KeyframeRuntimeContext context, UUID uuid, AnimationBundler bundler) {
+        Objects.requireNonNull(bundler);
+        Objects.requireNonNull(uuid);
+        ikSolver.solve(context, uuid);
+        sendTransformation(context, uuid, bundler);
     }
 
-    private void sendTransformation(@NotNull KeyframeRuntimeContext context, @Nullable UUID uuid, @NotNull AnimationBundler bundler) {
+    private void sendTransformation(KeyframeRuntimeContext context, @Nullable UUID uuid, AnimationBundler bundler) {
         var sample = new TransformSample();
         for (RenderedBone bone : flattenBones) {
             bone.sendTransformation(context, uuid, bundler, sample);
@@ -457,7 +512,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code movement} is null
      * @since 1.15.2
      */
-    public void defaultPosition(@NotNull Function<Vector3f, Vector3f> movement) {
+    public void defaultPosition(Function<Vector3f, Vector3f> movement) {
         var vec = new Vector3f();
         var supplier = FunctionUtil.throttleTick(() -> movement.apply(vec));
         forEach(b -> b.defaultPosition(supplier));
@@ -474,7 +529,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code scale} is null
      * @since 1.15.2
      */
-    public void scale(@NotNull FloatSupplier scale) {
+    public void scale(FloatSupplier scale) {
         forEach(b -> b.scale(scale));
     }
 
@@ -491,7 +546,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code predicate} or {@code mapper} is null
      * @since 3.0.0
      */
-    public boolean addLocalRotModifier(@NotNull BonePredicate predicate, @NotNull Function<Quaternionf, Quaternionf> mapper) {
+    public boolean addLocalRotModifier(BonePredicate predicate, Function<Quaternionf, Quaternionf> mapper) {
         return matchTree(predicate, (b, p) -> b.addLocalRotModifier(p, mapper));
     }
 
@@ -508,7 +563,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code predicate} or {@code mapper} is null
      * @since 3.0.0
      */
-    public boolean addGlobalRotModifier(@NotNull BonePredicate predicate, @NotNull Function<Quaternionf, Quaternionf> mapper) {
+    public boolean addGlobalRotModifier(BonePredicate predicate, Function<Quaternionf, Quaternionf> mapper) {
         return matchTree(predicate, (b, p) -> b.addGlobalRotModifier(p, mapper));
     }
 
@@ -525,7 +580,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code predicate} or {@code mapper} is null
      * @since 1.15.2
      */
-    public boolean addPositionModifier(@NotNull BonePredicate predicate, @NotNull Function<Vector3f, Vector3f> mapper) {
+    public boolean addPositionModifier(BonePredicate predicate, Function<Vector3f, Vector3f> mapper) {
         return matchTree(predicate, (b, p) -> b.addPositionModifier(p, mapper));
     }
 
@@ -541,7 +596,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the unmodifiable collection of bones
      * @since 1.15.2
      */
-    public @NotNull @Unmodifiable Collection<RenderedBone> bones() {
+    public @Unmodifiable Collection<RenderedBone> bones() {
         return byIdMap.values();
     }
 
@@ -557,7 +612,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the stream of non-null hitboxes
      * @since 1.15.2
      */
-    public @NotNull Stream<HitBox> hitboxes() {
+    public Stream<HitBox> hitboxes() {
         return stream()
             .map(RenderedBone::getHitBox)
             .filter(Objects::nonNull);
@@ -575,7 +630,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code name} is null
      * @since 1.15.2
      */
-    public @Nullable RenderedBone boneOf(@NotNull BoneName name) {
+    public @Nullable RenderedBone boneOf(BoneName name) {
         return byIdMap.get(name);
     }
 
@@ -596,7 +651,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     @ApiStatus.Internal
-    public boolean spawn(@NotNull PlatformPlayer player, @NotNull PacketBundler bundler, @NotNull Consumer<SpawnedPlayer> consumer) {
+    public boolean spawn(PlatformPlayer player, PacketBundler bundler, Consumer<SpawnedPlayer> consumer) {
         var get = BetterModel.platform().manager(PlayerManager.class).player(player.uuid());
         if (get == null) return false;
         var spawnedPlayer = new SpawnedPlayer(get);
@@ -621,7 +676,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     @ApiStatus.Internal
-    public boolean remove(@NotNull PlatformPlayer player) {
+    public boolean remove(PlatformPlayer player) {
         if (playerMap.remove(player.uuid()) == null) return false;
         var bundler = createBundler();
         remove0(bundler);
@@ -630,7 +685,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
     }
 
     @ApiStatus.Internal
-    private void remove0(@NotNull PacketBundler bundler) {
+    private void remove0(PacketBundler bundler) {
         despawnPacketHandler.accept(bundler);
         forEach(b -> b.remove(bundler));
     }
@@ -650,7 +705,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code predicate} or {@code mapper} is null
      * @since 1.15.2
      */
-    public boolean matchTree(@NotNull BonePredicate predicate, @NotNull BiPredicate<RenderedBone, BonePredicate> mapper) {
+    public boolean matchTree(BonePredicate predicate, BiPredicate<RenderedBone, BonePredicate> mapper) {
         Objects.requireNonNull(predicate);
         Objects.requireNonNull(mapper);
         if (predicate == BonePredicate.FALSE) return false;
@@ -676,7 +731,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code mapper} is null
      * @since 1.15.2
      */
-    public boolean matchAnimation(@NotNull BiPredicate<RenderedBone, AnimationOverrideState> mapper) {
+    public boolean matchAnimation(BiPredicate<RenderedBone, AnimationOverrideState> mapper) {
         Objects.requireNonNull(mapper);
         var result = false;
         for (RenderedBone value : bones) {
@@ -697,7 +752,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code predicate} is null
      * @since 1.15.2
      */
-    public boolean matchTree(@NotNull Predicate<RenderedBone> predicate) {
+    public boolean matchTree(Predicate<RenderedBone> predicate) {
         Objects.requireNonNull(predicate);
         var result = false;
         for (RenderedBone value : flattenBones) {
@@ -713,13 +768,13 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * RunningAnimation anim = pipeline.firstNotNull(RenderedBone::runningAnimation);
      * }</pre>
      *
-     * @param mapper the function to apply to each bone
+     * @param mapper the function to apply to each bone, returning {@code null} to continue searching
      * @param <T> the result type
      * @return the first non-null result produced by {@code mapper}, or {@code null} if none
      * @throws NullPointerException if {@code mapper} is null
      * @since 1.15.2
      */
-    public <T> @Nullable T firstNotNull(@NotNull Function<RenderedBone, T> mapper) {
+    public <T extends @Nullable Object> @Nullable T firstNotNull(Function<RenderedBone, T> mapper) {
         Objects.requireNonNull(mapper);
         for (RenderedBone value : flattenBones) {
             var t = mapper.apply(value);
@@ -754,7 +809,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the stream of all spawned player channel handlers
      * @since 1.15.2
      */
-    public @NotNull Stream<PlayerChannelHandler> allPlayer() {
+    public Stream<PlayerChannelHandler> allPlayer() {
         return playerMap.values()
             .stream()
             .map(spawned -> spawned.handler);
@@ -771,7 +826,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code consumer} is null
      * @since 3.6.0
      */
-    public void forEachAllPlayer(@NotNull Consumer<PlayerChannelHandler> consumer) {
+    public void forEachAllPlayer(Consumer<PlayerChannelHandler> consumer) {
         Objects.requireNonNull(consumer);
         for (SpawnedPlayer value : playerMap.values()) {
             consumer.accept(value.handler);
@@ -793,7 +848,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the stream of non-hidden, loaded player channel handlers
      * @since 1.15.2
      */
-    public @NotNull Stream<PlayerChannelHandler> nonHidePlayer() {
+    public Stream<PlayerChannelHandler> nonHidePlayer() {
         return playerMap.values()
             .stream()
             .filter(spawned -> spawned.initialLoad)
@@ -812,7 +867,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code consumer} is null
      * @since 3.6.0
      */
-    public void forEachNonHidePlayer(@NotNull Consumer<PlayerChannelHandler> consumer) {
+    public void forEachNonHidePlayer(Consumer<PlayerChannelHandler> consumer) {
         Objects.requireNonNull(consumer);
         for (SpawnedPlayer value : playerMap.values()) {
             if (!value.initialLoad) continue;
@@ -834,8 +889,8 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return the stream of viewed player channel handlers
      * @since 1.15.2
      */
-    public @NotNull Stream<PlayerChannelHandler> viewedPlayer() {
-        return allPlayer().filter(channel -> viewFilter.test(channel.player()));
+    public Stream<PlayerChannelHandler> viewedPlayer() {
+        return allPlayer().filter(viewFilter);
     }
 
     /**
@@ -849,12 +904,29 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code consumer} is null
      * @since 3.6.0
      */
-    public void forEachViewedPlayer(@NotNull Consumer<PlayerChannelHandler> consumer) {
+    public void forEachViewedPlayer(Consumer<PlayerChannelHandler> consumer) {
         Objects.requireNonNull(consumer);
         for (SpawnedPlayer value : playerMap.values()) {
             var handler = value.handler;
-            if (viewFilter.test(handler.player())) consumer.accept(handler);
+            if (viewFilter.test(handler)) consumer.accept(handler);
         }
+    }
+
+    /**
+     * Returns the current combination of all view filters. Adding a filter replaces
+     * the predicate, so a previously returned predicate keeps its original conditions.
+     * The hide filter is evaluated separately by {@link #isHide(PlatformPlayer)}.
+     *
+     * <pre>{@code
+     * boolean passes = pipeline.viewFilter().test(player);
+     * }</pre>
+     *
+     * @return the current view predicate, which accepts all players by default
+     * @see #viewFilter(Predicate)
+     * @since 3.9.0
+     */
+    public Predicate<PlayerChannelHandler> viewFilter() {
+        return viewFilter;
     }
 
     /**
@@ -869,7 +941,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code player} is null
      * @since 1.15.2
      */
-    public boolean hide(@NotNull PlatformPlayer player) {
+    public boolean hide(PlatformPlayer player) {
         if (isHide(player) || !hidePlayerSet.add(player.uuid())) return false;
         if (isSpawned(player.uuid())) {
             var bundler = createBundler();
@@ -895,7 +967,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code player} is null
      * @since 1.15.2
      */
-    public boolean isHide(@NotNull PlatformPlayer player) {
+    public boolean isHide(PlatformPlayer player) {
         return hideFilter.test(player);
     }
 
@@ -911,7 +983,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @throws NullPointerException if {@code player} is null
      * @since 1.15.2
      */
-    public boolean show(@NotNull PlatformPlayer player) {
+    public boolean show(PlatformPlayer player) {
         if (!isHide(player) || !hidePlayerSet.remove(player.uuid())) return false;
         if (isSpawned(player.uuid())) {
             var bundler = createBundler();
@@ -937,7 +1009,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     @Override
-    public void forEach(@NotNull Consumer<? super RenderedBone> action) {
+    public void forEach(Consumer<? super RenderedBone> action) {
         for (RenderedBone bone : flattenBones) {
             action.accept(bone);
         }
@@ -957,7 +1029,6 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     @Override
-    @NotNull
     public Iterator<RenderedBone> iterator() {
         return bones().iterator();
     }
@@ -973,7 +1044,6 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @since 1.15.2
      */
     @Override
-    @NotNull
     public Spliterator<RenderedBone> spliterator() {
         return Arrays.spliterator(flattenBones);
     }
@@ -988,7 +1058,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
      * @return a stream of all bones in this pipeline
      * @since 2.2.0
      */
-    public @NotNull Stream<RenderedBone> stream() {
+    public Stream<RenderedBone> stream() {
         return Arrays.stream(flattenBones);
     }
 
@@ -1012,7 +1082,7 @@ public final class RenderPipeline implements BoneEventHandler, Iterable<Rendered
          * @throws NullPointerException if {@code handler} is null
          * @since 1.15.2
          */
-        public SpawnedPlayer(@NotNull PlayerChannelHandler handler) {
+        public SpawnedPlayer(PlayerChannelHandler handler) {
             this.handler = Objects.requireNonNull(handler);
         }
 

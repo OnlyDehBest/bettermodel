@@ -7,27 +7,25 @@
 
 package kr.toxicity.model.api.animation.keyframe;
 
+import it.unimi.dsi.fastutil.floats.Float2ObjectFunction;
 import kr.toxicity.model.api.animation.Timed;
 import kr.toxicity.model.api.util.interpolator.VectorInterpolator;
-import lombok.RequiredArgsConstructor;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.ApiStatus;
 import org.joml.Vector3f;
 
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
  * Represents a vector keyframe point at a specific time in an animation.
  * <pre>{@code
- * var point = new KeyframePoint(KeyframeDatapointVector.ZERO, KeyframeAxis.NONE,
+ * var point = KeyframePoint.fixed(KeyframeVector.ZERO,
  *     0.5F, KeyframePoint.EMPTY.bezier(), VectorInterpolator.LINEAR);
  * var vector = point.vector();
  * }</pre>
  *
  * @since 3.7.0
  */
-@RequiredArgsConstructor
 public final class KeyframePoint implements Timed {
 
     private static final Vector3f ZERO = new Vector3f();
@@ -35,36 +33,95 @@ public final class KeyframePoint implements Timed {
      * An empty, default vector point at time 0 with linear interpolation.
      * @since 1.15.2
      */
-    public static final KeyframePoint EMPTY = new KeyframePoint(
-        _ -> KeyframeVector.ZERO,
+    public static final KeyframePoint EMPTY = fixed(
+        KeyframeVector.ZERO,
         0F,
         new BezierConfig(ZERO, ZERO, ZERO, ZERO),
         VectorInterpolator.LINEAR
     );
 
-    private final Function<KeyframeCompileContext, KeyframeVector> vectorFunction;
-    private final float time;
-    private final @NotNull BezierConfig bezier;
-    private final @NotNull VectorInterpolator interpolator;
+    private final float second;
+    private final BezierConfig bezier;
+    private final VectorInterpolator interpolator;
+    private final Float2ObjectFunction<KeyframeVector> sampler;
 
-    private final Map<KeyframeCompileContext, KeyframeVector> memoize = new ConcurrentHashMap<>();
+    private KeyframePoint(
+        float second,
+        BezierConfig bezier,
+        VectorInterpolator interpolator,
+        Float2ObjectFunction<KeyframeVector> sampler
+    ) {
+        this.second = second;
+        this.bezier = bezier;
+        this.interpolator = interpolator;
+        this.sampler = sampler;
+    }
 
     /**
-     * Compiles and caches the vector for the supplied animation time.
+     * Creates a point whose vector is independent of the sample time.
+     * <pre>{@code
+     * var point = KeyframePoint.fixed(KeyframeVector.ZERO, 0F, EMPTY.bezier(), VectorInterpolator.LINEAR);
+     * }</pre>
+     *
+     * @param vector the precompiled vector
+     * @param second the keyframe time in seconds
+     * @param bezier the Bézier handles
+     * @param interpolator the interpolation method
+     * @return a point that reuses the same vector for all sample times
+     * @since 3.9.0
+     */
+    @ApiStatus.Internal
+    public static KeyframePoint fixed(
+        KeyframeVector vector,
+        float second,
+        BezierConfig bezier,
+        VectorInterpolator interpolator
+    ) {
+        return new KeyframePoint(second, bezier, interpolator, _ -> vector);
+    }
+
+    /**
+     * Creates a point that compiles and caches a vector for each sample time.
+     * <pre>{@code
+     * var point = KeyframePoint.runtime(vector::compile, 0F, KeyframePoint.EMPTY.bezier(), VectorInterpolator.LINEAR);
+     * }</pre>
+     *
+     * @param vectorFunction the compiler for each sample time
+     * @param second the keyframe time in seconds
+     * @param bezier the Bézier handles
+     * @param interpolator the interpolation method
+     * @return a point that samples the vector at the requested time
+     * @since 3.9.0
+     */
+    @ApiStatus.Internal
+    public static KeyframePoint runtime(
+        Function<KeyframeCompileContext, KeyframeVector> vectorFunction,
+        float second,
+        BezierConfig bezier,
+        VectorInterpolator interpolator
+    ) {
+        var cache = new ConcurrentHashMap<KeyframeCompileContext, KeyframeVector>();
+        return new KeyframePoint(
+            second,
+            bezier,
+            interpolator,
+            sampleSecond -> cache.computeIfAbsent(new KeyframeCompileContext(sampleSecond), vectorFunction)
+        );
+    }
+
+    /**
+     * Returns the fixed vector or compiles and caches the runtime vector for the supplied animation time.
      * <pre>{@code
      * var vector = point.vector(0.5F);
      * }</pre>
      *
-     * @param time the animation time in seconds used to resolve time queries
+     * @param second the animation time in seconds used to resolve time queries
      * @return the compiled vector with the point's axis mapping applied
      * @throws RuntimeException if compilation or axis mapping fails
      * @since 3.7.0
      */
-    public @NotNull KeyframeVector vector(float time) {
-        return memoize.computeIfAbsent(
-            new KeyframeCompileContext(time),
-            vectorFunction
-        );
+    public KeyframeVector vector(float second) {
+        return sampler.get(second);
     }
 
     /**
@@ -77,8 +134,8 @@ public final class KeyframePoint implements Timed {
      * @throws RuntimeException if compilation or axis mapping fails
      * @since 3.7.0
      */
-    public @NotNull KeyframeVector vector() {
-        return vector(time);
+    public KeyframeVector vector() {
+        return vector(second);
     }
 
     /**
@@ -117,7 +174,7 @@ public final class KeyframePoint implements Timed {
      * @return the per-axis Bézier configuration
      * @since 3.7.0
      */
-    public @NotNull BezierConfig bezier() {
+    public BezierConfig bezier() {
         return bezier;
     }
 
@@ -130,22 +187,22 @@ public final class KeyframePoint implements Timed {
      * @return the interpolation method
      * @since 3.7.0
      */
-    public @NotNull VectorInterpolator interpolator() {
+    public VectorInterpolator interpolator() {
         return interpolator;
     }
 
     /**
      * Gets the time of this point in the animation timeline.
      * <pre>{@code
-     * float seconds = point.time();
+     * float seconds = point.second();
      * }</pre>
      *
      * @return the keyframe time in seconds
      * @since 3.7.0
      */
     @Override
-    public float time() {
-        return time;
+    public float second() {
+        return second;
     }
 
     /**
@@ -160,9 +217,9 @@ public final class KeyframePoint implements Timed {
      * @since 1.15.2
      */
     public record BezierConfig(
-        @NotNull Value x,
-        @NotNull Value y,
-        @NotNull Value z
+        Value x,
+        Value y,
+        Value z
     ) {
         /**
          * Creates per-axis Bézier handles from the components of four offset vectors.
@@ -179,10 +236,10 @@ public final class KeyframePoint implements Timed {
          * @since 3.7.0
          */
         public BezierConfig(
-            @NotNull Vector3f leftTime,
-            @NotNull Vector3f leftValue,
-            @NotNull Vector3f rightTime,
-            @NotNull Vector3f rightValue
+            Vector3f leftTime,
+            Vector3f leftValue,
+            Vector3f rightTime,
+            Vector3f rightValue
         ) {
             this(
                 new Value(leftTime.x, leftValue.x, rightTime.x, rightValue.x),

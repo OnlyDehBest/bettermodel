@@ -7,46 +7,143 @@
 
 package kr.toxicity.model.api.animation;
 
+import kr.toxicity.model.api.script.AnimationScript;
+import kr.toxicity.model.api.script.TimeScript;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static kr.toxicity.model.api.animation.AnimationIterator.Type.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 class AnimationStateHandlerTest {
 
-    private record Frame(float time) implements Timed {}
+    private final AnimationStateHandler<TimeScript> state = new AnimationStateHandler<>(TimeScript.EMPTY, (_, _) -> {});
 
-    private static AnimationIterator<Frame> loop() {
-        return AnimationIterator.Type.LOOP.create(TimedStorage.listOf(List.of(new Frame(0.1F), new Frame(0.2F))));
+    @Test
+    @SuppressWarnings("deprecation")
+    void factoriesPreserveSecondsAndExactTicks() {
+        var script = TimeScript.afterSeconds(0.08F, AnimationScript.EMPTY);
+        var progress = AnimationProgress.emptySeconds(0.08F, true, false);
+        for (Timed value : List.of(script, progress, AnimationProgress.emptyStorageSeconds(0.08F).getLast())) {
+            assertEquals(0.08F, value.second());
+            assertEquals(value.second(), value.time());
+            assertEquals(0.1F, value.tickTime());
+            assertEquals(2, value.tick());
+        }
+        assertTrue(progress.skipInterpolation());
+        assertFalse(progress.globalRotation());
+
+        // This tick cannot survive a round trip through float seconds.
+        int tick = 16_777_217;
+        var exact = AnimationProgress.emptyTicks(tick, false, true);
+        assertTrue(exact.globalRotation());
+        assertEquals(tick, exact.tick());
+        assertEquals(tick, TimeScript.afterTicks(tick, AnimationScript.EMPTY).tick());
+        assertEquals(tick, AnimationProgress.emptyStorageTicks(tick).getLast().tick());
+        assertEquals(0, AnimationProgress.emptyStorageTicks(0).getLast().tick());
     }
 
-    private static String running(AnimationStateHandler<Frame> handler, int ticks) throws InterruptedException {
+    @Test
+    void roundsSpeedOnceAndKeepsStartAndEndUnscaled() {
+        var first = TimeScript.afterTicks(0, AnimationScript.EMPTY);
+        var second = TimeScript.afterTicks(3, AnimationScript.EMPTY);
+        var frames = TimedStorage.listOf(List.of(first, second));
+        var removed = new AtomicBoolean();
+        state.addAnimation("once", PLAY_ONCE.create(frames), new AnimationModifier(2, 3, 2F), () -> removed.set(true));
+        assertTrue(state.tick());
+        assertEquals(2, state.frameTicks());
+        assertEquals(1F, state.progress());
+        assertFalse(state.tick());
+        assertEquals(0.5F, state.progress());
+        assertTrue(state.tick());
+        assertSame(second, state.afterKeyframe());
+        assertEquals(2, state.getDelayTicks());
+        assertFalse(state.tick());
+        assertEquals(0.5F, state.progress());
+        assertTrue(state.tick());
+        assertSame(TimeScript.EMPTY, state.afterKeyframe());
+        assertEquals(3, state.frameTicks());
+        assertFalse(state.tick());
+        assertFalse(state.tick());
+        assertFalse(removed.get());
+        assertTrue(state.tick());
+        assertTrue(removed.get());
+        assertEquals(0, state.frameTicks());
+        assertEquals(0F, state.progress());
+    }
+
+    @Test
+    void advancesOncePerTickEvenWhenSpeedRoundsDelayToZero() {
+        for (float speed : new float[]{0.5F, 1F, 1.5F, 2F, 2.01F}) {
+            var first = TimeScript.afterTicks(0, AnimationScript.EMPTY);
+            var second = TimeScript.afterTicks(1, AnimationScript.EMPTY);
+            var frames = TimedStorage.listOf(List.of(first, second));
+            state.addAnimation("loop", LOOP.create(frames), new AnimationModifier(0, 0, speed), () -> {});
+            assertTrue(state.tick());
+            assertEquals(0, state.frameTicks());
+            assertTrue(state.tick());
+            assertSame(second, state.afterKeyframe());
+            assertEquals(Math.round(1F / speed), state.getDelayTicks());
+            if (speed == 0.5F) assertFalse(state.tick());
+            assertTrue(state.tick());
+            assertSame(first, state.afterKeyframe());
+        }
+    }
+
+    @Test
+    void resumesLoopAfterHigherPriorityHoldStops() {
+        var loop = TimeScript.afterTicks(0, AnimationScript.EMPTY);
+        var hold = TimeScript.afterTicks(0, AnimationScript.EMPTY);
+        var last = TimeScript.afterTicks(1, AnimationScript.EMPTY);
+        var low = LOOP.create(TimedStorage.listOf(List.of(loop, last)));
+        var high = HOLD_ON_LAST.create(TimedStorage.listOf(List.of(hold, last)));
+        state.addAnimation("loop", low, AnimationModifier.DEFAULT, () -> {});
+        assertTrue(state.tick());
+        assertSame(loop, state.afterKeyframe());
+        state.addAnimation("hold", high, AnimationModifier.builder().priority(1).build(), () -> {});
+        assertTrue(state.tick());
+        assertSame(hold, state.afterKeyframe());
+        assertTrue(state.tick());
+        assertFalse(state.tick());
+        assertSame(last, state.afterKeyframe());
+        assertTrue(state.stopAnimation("hold"));
+        assertTrue(state.tick());
+        assertSame(loop, state.afterKeyframe());
+    }
+
+    private static AnimationIterator<TimeScript> loop() {
+        return LOOP.create(TimedStorage.listOf(List.of(
+            TimeScript.afterSeconds(0.1F, AnimationScript.EMPTY),
+            TimeScript.afterSeconds(0.2F, AnimationScript.EMPTY)
+        )));
+    }
+
+    private String running(int ticks) throws InterruptedException {
         // the predicates are cached for 50 ms of wall-clock time, like in production
         Thread.sleep(60);
-        for (var i = 0; i < ticks; i++) handler.tick();
-        return handler.runningAnimation().name();
+        for (var i = 0; i < ticks; i++) state.tick();
+        return state.runningAnimation().name();
     }
 
     @Test
     void walkPreemptsIdleAndKeepsLoopingUntilWalkingStops() throws InterruptedException {
         var walking = new AtomicBoolean();
-        var handler = new AnimationStateHandler<Frame>(new Frame(0), (_, _) -> {});
         // same order and priority as TrackerBuiltInAnimation: idle, then walk
-        handler.addAnimation("idle", loop(), AnimationModifier.builder().start(6).type(AnimationIterator.Type.LOOP).build(), () -> {});
-        handler.addAnimation("walk", loop(), AnimationModifier.builder().start(6).predicate(walking::get).type(AnimationIterator.Type.LOOP).build(), () -> {});
+        state.addAnimation("idle", loop(), AnimationModifier.builder().start(6).type(LOOP).build(), () -> {});
+        state.addAnimation("walk", loop(), AnimationModifier.builder().start(6).predicate(walking::get).type(LOOP).build(), () -> {});
 
-        assertEquals("idle", running(handler, 20));
+        assertEquals("idle", running(20));
 
         walking.set(true);
-        assertEquals("walk", running(handler, 20));
-        assertEquals("walk", running(handler, 200));
+        assertEquals("walk", running(20));
+        assertEquals("walk", running(200));
 
         walking.set(false);
-        assertEquals("idle", running(handler, 20));
+        assertEquals("idle", running(20));
 
         walking.set(true);
-        assertEquals("walk", running(handler, 20));
+        assertEquals("walk", running(20));
     }
 }
